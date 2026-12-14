@@ -1,0 +1,11 @@
+node_modules
+.env*
+.venv
+artifacts
+__pycache__
+.pytest_cache
+evm/out
+evm/cache
+evm/broadcast
+dist
+.vercel

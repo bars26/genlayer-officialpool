@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OfficialPool · Uniswap v4 pools only for tokens their own site vouches for</title>
+    <meta name="description" content="A Uniswap v4 hook on Base that opens pools only for tokens the project's own website presents as official, read by GenLayer validators. When the site withdraws it, buying stops and selling stays open." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="#"><img src="/favicon.svg" alt="" width="28" height="28" />OfficialPool</a>
+      <nav>
+        <a href="#token">Check a token</a>
+        <a href="#book">Order book</a>
+        <a href="#act">Try it</a>
+        <a href="#how">How it works</a>
+        <a href="https://github.com/bars26/genlayer-officialpool" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Uniswap v4 hook · Base Sepolia · GenLayer</p>
+        <h1>Trade the token the project says is theirs.<br /><span>Not the copy with the same name.</span></h1>
+        <p class="lede">
+          Copies of a token with the same name and symbol are cheap to make, and a pool for any of them is one call
+          away. OfficialPool is a Uniswap v4 hook that opens pools only for tokens the project's own website presents
+          as its official token, read by GenLayer validators. If the site later warns about the token, buying and
+          adding liquidity stop; selling and leaving stay open.
+        </p>
+        <ol class="flow">
+          <li><b>1 · The site</b><span>OfficialAddress reads a page of the project's site: does it present this address as its own token?</span></li>
+          <li><b>2 · GenLayer</b><span>PoolGate checks that claim is fresh, and validators read the token's name and symbol from Base themselves.</span></li>
+          <li><b>3 · The relayer</b><span>Orders go to OfficialRegistry on Base in order, each once. Both chains store the same sha256 of each order.</span></li>
+          <li><b>4 · Uniswap v4</b><span>OfficialPoolHook checks the registry on pool creation, every liquidity add and every buy.</span></li>
+        </ol>
+        <p class="addrs" id="addrs"></p>
+      </section>
+
+      <section class="panel" id="token">
+        <h2>Check a token</h2>
+        <p class="muted">Both chains, side by side. Try the demo project's token and its copy:
+          <button class="link" data-lumen>LUMEN</button> · <button class="link" data-impostor>the impostor LUMEN</button></p>
+        <form id="token-form" class="row">
+          <input id="token-in" placeholder="0x… token on Base Sepolia" spellcheck="false" autocomplete="off" />
+          <button type="submit">Check</button>
+        </form>
+        <div id="token-out"></div>
+      </section>
+
+      <section class="panel" id="book">
+        <h2>Listed tokens</h2>
+        <p class="muted" id="stats"></p>
+        <table><thead><tr><th>Symbol</th><th>Token</th><th>Site</th><th>Status</th><th>Until</th></tr></thead><tbody id="tokens"></tbody></table>
+        <h2 class="gap">Order book</h2>
+        <p class="muted">Every order PoolGate wrote, and what OfficialRegistry on Base stored for the same number. The relayer can delay an order; it cannot change, skip, reorder or repeat one.</p>
+        <table><thead><tr><th>#</th><th>Kind</th><th>Token</th><th>Why</th><th>sha256</th><th>On Base</th></tr></thead><tbody id="orders"></tbody></table>
+      </section>
+
+      <section class="panel" id="act">
+        <h2>Try it with MetaMask</h2>
+        <p class="muted">Test networks only: GenLayer Studio (GEN from Studio's faucet, added for you) and Base Sepolia (test ETH). Each step is one transaction.</p>
+        <div class="form">
+          <label>Token<input id="act-token" spellcheck="false" /></label>
+          <label>Project site<input id="act-site" spellcheck="false" /></label>
+          <label>Page of the site<input id="act-page" spellcheck="false" /></label>
+          <label>Fee tier<select id="act-fee"><option value="500">0.05%</option><option value="3000" selected>0.30%</option><option value="10000">1%</option></select></label>
+        </div>
+        <div class="buttons">
+          <button id="btn-check">1 · Read the page (OfficialAddress)</button>
+          <button id="btn-vouch">2 · List the token (PoolGate)</button>
+          <button id="btn-pool">3 · Create an ETH pool (Uniswap v4)</button>
+          <button id="btn-recheck" class="ghost">Recheck a listing</button>
+          <button id="btn-relay" class="ghost">Run the relayer</button>
+        </div>
+        <p id="act-status" class="status"></p>
+      </section>
+
+      <section class="panel" id="how">
+        <h2>How it works</h2>
+        <div class="grid2">
+          <div>
+            <h3>What decides a listing</h3>
+            <ul>
+              <li><b>The project's own site.</b> PoolGate never judges a token itself. It needs OfficialAddress's record that a page of the site presents this address as its token, confirmed in the last 7 days.</li>
+              <li><b>The chain itself.</b> Each validator asks Base Sepolia for the contract's code, name, symbol and decimals, and the symbol must appear as a word in the passage the site was read from.</li>
+              <li><b>A model, last and narrow.</b> Only when the code checks pass is a model asked whether the passage presents this token on Base. Validators must agree on every field, not just the verdict.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What the hook does</h3>
+            <ul>
+              <li><b>Pool creation</b> needs a listed, unexpired token on the non-ETH, non-USDC side. A copy with the same name is refused: <code>NotListed</code>.</li>
+              <li><b>Buying and adding liquidity</b> stop once a token is delisted or its 30-day listing runs out: <code>BuyClosed</code>, <code>NotTradable</code>.</li>
+              <li><b>Selling and removing liquidity</b> are never blocked, so nobody is trapped by a delisting.</li>
+              <li><b>Anyone can recheck.</b> When the site's claim ends (a security notice, say), recheck delists in plain code; a newer confirmation refreshes the 30 days.</li>
+            </ul>
+          </div>
+        </div>
+        <p class="muted small">Not a safety rating: a listing says the project's own site presents the address as its token, nothing about the project. Testnets only; demo tokens have no value.</p>
+      </section>
+    </main>
+    <footer>OfficialPool · a GenLayer test project · <a href="https://github.com/bars26/genlayer-officialpool" target="_blank" rel="noopener">source</a></footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

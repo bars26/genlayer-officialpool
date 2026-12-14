@@ -1,0 +1,18 @@
+{
+  "name": "officialpool-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "genlayer-js": "2.0.0",
+    "viem": "^2.40.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "^7.2.0"
+  }
+}
