@@ -113,6 +113,6 @@ def pure():
     from datetime import datetime, timezone
 
     source = open(GATE_PATH).read()
-    ns = dict(re=re, json=json, hashlib=hashlib, datetime=datetime, timezone=timezone)
+    ns = dict(re=re, json=json, hashlib=hashlib, datetime=datetime, timezone=timezone, u256=int)
     exec(source[source.index('BASE_RPC = "'):source.index("def read_token")], ns)
     return ns
