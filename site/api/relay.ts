@@ -9,8 +9,20 @@ import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { createClient } from "genlayer-js";
 import { studionet } from "genlayer-js/chains";
-import registryAbi from "../src/registryAbi.json";
-import { POOL_GATE, REGISTRY, STUDIO_RPC } from "../src/config";
+
+// Self-contained on purpose (no imports from ../src): kept in sync with src/config.ts.
+const POOL_GATE = "0x2450f71b687a8BE9A3eA58D948dc24a853778EC2"; // GenLayer Studio
+const REGISTRY = "0x2939a69a183250b1b25835c56d408fb5a4c6100d"; // Base Sepolia
+const STUDIO_RPC = "https://studio.genlayer.com/api";
+const registryAbi = [
+  { type: "function", name: "nextSeq", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
+  { type: "function", name: "applyOrder", stateMutability: "nonpayable",
+    inputs: [{ name: "seq", type: "uint64" }, { name: "token", type: "address" }, { name: "kind", type: "uint8" },
+             { name: "expires", type: "uint64" }, { name: "site", type: "string" }, { name: "symbol", type: "string" }],
+    outputs: [{ name: "applied", type: "bool" }] },
+] as const;
+
+declare const process: { env: Record<string, string | undefined> };
 
 export const config = { maxDuration: 60 };
 
@@ -35,7 +47,7 @@ export async function POST() {
   for (const o of feed.orders) {
     try {
       const tx = await wallet.writeContract({ address: REGISTRY, abi: registryAbi, functionName: "applyOrder",
-        args: [BigInt(o.seq), o.token, KIND[o.kind], BigInt(o.expires), o.site, o.symbol] });
+        args: [BigInt(o.seq), o.token as Hex, KIND[o.kind], BigInt(o.expires), o.site, o.symbol] });
       await base.waitForTransactionReceipt({ hash: tx });
       done.push({ seq: o.seq, kind: o.kind, tx });
     } catch (err: any) {
