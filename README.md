@@ -96,6 +96,17 @@ Every transaction is in [docs/REPRODUCTION.md](docs/REPRODUCTION.md).
 
 PoolGate `stats()` after the run: 1 token, 0 listed, 2 orders; both orders have the same sha256 on GenLayer and Base.
 
+### From the site, with MetaMask
+
+After the run, the same token was listed again from [the site](https://officialpool-bars26.vercel.app/#act) with a
+MetaMask wallet (`0x4F80…06bf`), one transaction per button, on 14 December 2026:
+
+| # | Button | Result | Transaction |
+|---|---|---|---|
+| 1 | Read the page (`token.html`) | OfficialAddress: `OFFICIAL` again | [GenLayer](https://explorer-studio.genlayer.com/tx/0xe6ac1dfab8c10d9a50ff6054fd1f9e13ea4d0ce3c22f57337c774b204cbb6dba), FINALIZED |
+| 2 | List the token | Order #2 `LIST`; the site's `/api/relay` applied it on Base, same sha256 | [GenLayer](https://explorer-studio.genlayer.com/tx/0x3b2ed4d6587d0507b7d0d9609527a06322aff1cadb19670c2ac78b571b5b8330) · [Base](https://sepolia.basescan.org/tx/0x27df4632d8202a8e06d25c2d06f950208de83ab99ea91a7ae66b976e6f357aaf) |
+| 3 | Create an ETH pool, 1% tier | ETH/LUMEN pool `0xd6d6…456e` (fee 10000, tick spacing 200) created through the hook | [Base](https://sepolia.basescan.org/tx/0x4f0d3e8aff0aac306c4954d7d860d98818ccb34f6e9d9d2064f590e384ef1ab0) |
+
 Contracts: PoolGate
 [`0x2450f71b687a8BE9A3eA58D948dc24a853778EC2`](https://explorer-studio.genlayer.com/address/0x2450f71b687a8BE9A3eA58D948dc24a853778EC2)
 (Studio), OfficialRegistry
