@@ -5,7 +5,8 @@ token, as read by GenLayer validators. If the site later warns about the token, 
 selling and leaving stay open.**
 
 Site: [officialpool-bars26.vercel.app](https://officialpool-bars26.vercel.app) ·
-Live run: [docs/REPRODUCTION.md](docs/REPRODUCTION.md)
+Live run: [docs/REPRODUCTION.md](docs/REPRODUCTION.md) ·
+Video: [youtu.be/3KLk-M0gjCc](https://youtu.be/3KLk-M0gjCc)
 
 Copies of a token with the same name and symbol cost one transaction, and so does a Uniswap pool for any of them. A
 buyer who searches by name can end up in the copy's pool. The project's own website settles which address is the
