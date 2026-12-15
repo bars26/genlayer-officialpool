@@ -117,7 +117,20 @@ Every transaction is in [docs/REPRODUCTION.md](docs/REPRODUCTION.md); the v1 run
 PoolGate `stats()` after the run: tokens 1, listed 0, orders 2; both orders have the same sha256 on
 GenLayer and Base, and the forged order's hash is on Base only as a vetoed entry.
 
-### From the site, with MetaMask
+### From the site, with MetaMask (v1.1)
+
+On 15 December 2026, after the run, from [the site](https://officialpool-bars26.vercel.app/#act) with a MetaMask
+wallet (`0x4F80…06bf`):
+
+| # | Button | Result | Transaction |
+|---|---|---|---|
+| 1 | Read the page (`token.html`) | OfficialAddress: `OFFICIAL` again | [GenLayer](https://explorer-studio.genlayer.com/tx/0xfd1e6d32856204fb1187f6939192fe5b6ff89e4b50d2c9e49d626592c10943b6), FINALIZED |
+| 2 | List the token | Order #2 `LIST` (sha256 `0x962c4138…`) | [GenLayer](https://explorer-studio.genlayer.com/tx/0x806360ddbf15b0b27a9691f7315e16e84dc4b3b37954a9899d4918ddb249c05c), FINALIZED |
+| 3 | (the site's `/api/relay`) | Attestors 1 and 2 signed order #2; queued until 13:45 UTC, same sha256 on Base; the watcher left it alone | [Base](https://sepolia.basescan.org/tx/0x015d064e2538aec13126fc12b15c152eba6fc859884085cd636e137be135cc4d) |
+| 4 | Submit and settle, after 30 minutes | Order #2 applied: LUMEN tradable again | [Base](https://sepolia.basescan.org/tx/0xb73caaad9511a8a26fbc782b4fa64f20a104dd8c38cb9d6e328cb614d8aa5950) |
+| 5 | Create an ETH pool, 1% tier | ETH/LUMEN pool `0xd312…69b0` (fee 10000, tick spacing 200) created through the v1.1 hook | [Base](https://sepolia.basescan.org/tx/0xc3b8179555b1e8c57bc04ca4e9255c2fa1563387878564e24d5b12125df95af8) |
+
+### From the site, with MetaMask (v1)
 
 On the v1 contracts (single relayer), the same token was listed again from [the site](https://officialpool-bars26.vercel.app/#act)
 with a MetaMask wallet (`0x4F80…06bf`), one transaction per button, on 14 December 2026:
