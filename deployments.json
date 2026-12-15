@@ -1,11 +1,27 @@
 {
-  "registry": "0x2939a69a183250b1b25835c56d408fb5a4c6100d",
-  "relayer": "0x8bAa3162a035f5257Aa74Dba85c81e5613F4d9f7",
-  "hook": "0x844E450B4f90483F61d98e5c66453DA73b8CA880",
-  "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000021db",
   "base_asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
   "lumen": "0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab",
   "impostor": "0x2148009ac1e3e55c60c0e01ef98810607f1dabaf",
-  "gate": "0x2450f71b687a8BE9A3eA58D948dc24a853778EC2",
-  "official_address": "0x4704D6321Ae2E8aF57a2587138fA510f8a2f86bF"
+  "official_address": "0x4704D6321Ae2E8aF57a2587138fA510f8a2f86bF",
+  "superseded": [
+    {
+      "registry": "0x2939a69a183250b1b25835c56d408fb5a4c6100d",
+      "hook": "0x844E450B4f90483F61d98e5c66453DA73b8CA880",
+      "gate": "0x2450f71b687a8BE9A3eA58D948dc24a853778EC2",
+      "why": "single relayer key (v1)"
+    }
+  ],
+  "registry": "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246",
+  "attestors": [
+    "0x42f02B1e8ADbAA629B8B334BE65b866455440eeb",
+    "0x999f9faC3a9d7229D048Da5eCc8010E19cCDe63F",
+    "0xB50CA894c5Ffc845e979C4e280c48d4fEa2Cd97C"
+  ],
+  "threshold": 2,
+  "delay_seconds": 1800,
+  "submitter": "0x8bAa3162a035f5257Aa74Dba85c81e5613F4d9f7",
+  "hook": "0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880",
+  "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000004ae",
+  "gate": "0x64938A24dd917714e3dC708Bea2C70f831F68771",
+  "gate_tx": "0xd696e83d5ea4321cd56f70d731cb1523921011735fc02d008a35138e102f7ada"
 }

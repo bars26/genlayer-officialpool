@@ -1,5 +1,8 @@
 // Live demo across both chains. GenLayer Studio: OfficialAddress reads the demo project's pages, PoolGate lists and
-// delists its token. Base Sepolia: the relayer copies the orders to OfficialRegistry, and Uniswap v4's own PoolManager
+// delists its token. Base Sepolia: two attestors sign each order after reading it from GenLayer and it goes to
+// OfficialRegistry (a LIST waits 30 minutes, when any attestor can veto it; a DELIST applies at once). On the way the
+// forgery the v1 review found (a LIST for an unlisted token with its matching symbol and a future expiry) is tried by
+// one key (refused) and by two compromised attestors (vetoed by the third). Uniswap v4's own PoolManager
 // and test routers create, fill and trade a pool through OfficialPoolHook. Resumable: finished steps are kept in
 // docs/demo-run.json and skipped on the next run.
 //
@@ -12,7 +15,10 @@ import { createAccount } from "genlayer-js";
 import { decodeErrorResult, maxUint256, parseEther } from "viem";
 import { client, fund, log, read, setContract, sleep, write } from "./studio.mjs";
 import { artifact, deployments, keys, pub, send, wallet, EXPLORER, LIQUIDITY_ROUTER, POOL_MANAGER, SWAP_ROUTER } from "./base.mjs";
-import { relayAll } from "./relay.mjs";
+import { privateKeyToAccount } from "viem/accounts";
+import { attestationOf, canonicalOf, KIND, sha256hex } from "./attest.mjs";
+import { baseOrder, registryAbi, settleAll, submitAll } from "./relay.mjs";
+import { watchOnce } from "./watch.mjs";
 
 const d = deployments();
 const READER = d.official_address;
@@ -63,10 +69,26 @@ async function gap() {
   }
 }
 const relay = async () => {
-  const rows = await relayAll();
-  for (const r of rows) base.push({ what: `applyOrder(${r.seq}, ${r.kind})`, tx: r.base_tx, ok: true });
-  return rows;
+  const rows = await submitAll();
+  for (const r of rows) base.push({ what: `submit(${r.seq}, ${r.kind}) signed by attestors 1 + 2 -> ${r.state}`, tx: r.base_tx, ok: true,
+    same: r.same, ...(r.state === "queued" ? { ready_at: new Date(r.ready_at * 1000).toISOString() } : {}), ...(r.refused ? { refused: r.refused } : {}) });
+  return rows.map((r) => ({ seq: r.seq, kind: r.kind, state: r.state, same_hash: r.same }));
 };
+const settle = async () => {
+  const rows = await settleAll();
+  for (const r of rows) base.push({ what: `settle(${r.seq}, ${r.kind}) -> ${r.state}`, tx: r.base_tx, ok: r.state === "applied", ...(r.refused ? { refused: r.refused } : {}) });
+  return rows.map((r) => ({ seq: r.seq, kind: r.kind, state: r.state }));
+};
+
+/** The v1 review's forgery: a LIST of the impostor, its matching symbol, a future expiry. PoolGate never issued it. */
+async function forged() {
+  const seq = Number(await pub.readContract({ address: d.registry, abi: registryAbi, functionName: "nextSeq" }));
+  const o = { seq, token: IMPOSTOR, kind: "LIST", expires: Math.floor(Date.now() / 1000) + 30 * 86400, site: SITE, symbol: "LUMEN" };
+  const hash = sha256hex(canonicalOf(o));
+  const sign = (who) => privateKeyToAccount(keys[who].key).signMessage({ message: { raw: attestationOf(d.registry, hash) } });
+  const args = async (signers) => [BigInt(seq), o.token, KIND.LIST, BigInt(o.expires), o.site, o.symbol, await Promise.all(signers.map(sign))];
+  return { o, hash, args };
+}
 
 // --- Base side -----------------------------------------------------------------------------------------------------
 
@@ -76,11 +98,12 @@ const A = {
   liq: artifact("PoolModifyLiquidityTest").abi,
   token: artifact("DemoToken").abi,
   hook: artifact("OfficialPoolHook").abi,
+  registry: artifact("OfficialRegistry").abi,
 };
 // PoolManager wraps a hook's revert in CustomRevert.WrappedError, a library error its ABI does not list.
 const WRAPPED = { type: "error", name: "WrappedError", inputs: [{ name: "target", type: "address" }, { name: "selector", type: "bytes4" },
   { name: "reason", type: "bytes" }, { name: "details", type: "bytes" }] };
-const ALL_ERRORS = [WRAPPED, ...A.manager, ...A.hook, ...A.swap, ...A.liq].filter((x) => x.type === "error");
+const ALL_ERRORS = [WRAPPED, ...A.manager, ...A.hook, ...A.swap, ...A.liq, ...A.registry].filter((x) => x.type === "error");
 const MIN_PRICE_LIMIT = 4295128739n + 1n;
 const MAX_PRICE_LIMIT = 1461446703485210103287273052203988822378723970342n - 1n;
 const SQRT_PRICE = 100n * 2n ** 96n; // 1 ETH = 10,000 LUMEN
@@ -158,7 +181,32 @@ await step("PoolGate: validators read LUMEN from Base and the site's passage, an
   return { order: row.returned, listing: JSON.parse(await read(scout, "get_listing", [LUMEN])) };
 });
 
-await step("relay: order 0 (LIST) reaches OfficialRegistry on Base, same hash on both chains", async () => relay());
+await step("Base: attestors 1 and 2 read order 0 (LIST) on GenLayer, sign it, and queue it for 30 minutes", async () => relay());
+
+await step("Forgery 1: one key alone submits a LIST of the impostor (the v1 review's case)", async () => {
+  const f = await forged();
+  const r = await act("relayer", "submit forged LIST, one signature", { address: d.registry, abi: A.registry, functionName: "submit", args: await f.args(["attestor1"]) }, { expectRevert: true });
+  return `${r.reverted}; the impostor stays unlisted`;
+});
+
+await step("Forgery 2: attestors 1 and 2, compromised, queue that LIST", async () => {
+  const f = await forged();
+  await act("relayer", "submit forged LIST, attestors 1 + 2", { address: d.registry, abi: A.registry, functionName: "submit", args: await f.args(["attestor1", "attestor2"]) });
+  run.forged = { seq: f.o.seq, hash: f.hash };
+  const b = await baseOrder(d, f.o.seq);
+  return `order ${f.o.seq} ${b.state}, ready ${new Date(b.readyAt * 1000).toISOString()}; tradable: ${await pub.readContract({ address: d.registry, abi: A.registry, functionName: "tradable", args: [IMPOSTOR] })}`;
+});
+
+await step("The watcher (attestor 3) compares with GenLayer and vetoes it; the hook still refuses the impostor", async () => {
+  const rows = await watchOnce({ who: "attestor3" });
+  for (const r of rows) base.push({ what: `veto(${r.seq}) by attestor 3: ${r.reason}`, tx: r.veto_tx, ok: true });
+  const b = await baseOrder(d, run.forged.seq);
+  if (b.state !== "vetoed") throw new Error("the forged LIST was not vetoed");
+  const r = await initialize(IMPOSTOR, { expectRevert: true });
+  return `order ${run.forged.seq}: vetoed (${b.vetoReason}); impostor pool: ${r.reverted}`;
+});
+
+await step("After the delay order 0 (LIST LUMEN) is settled: same hash on both chains", async () => settle());
 
 await step("Base: the ETH/LUMEN pool is created and filled through the hook", async () => {
   await act("deployer", "send 1,000 LUMEN to the trader", { address: LUMEN, abi: A.token, functionName: "transfer", args: [keys.trader.address, parseEther("1000")] });
@@ -186,7 +234,7 @@ await step("PoolGate: recheck delists LUMEN (plain code over OfficialAddress's r
   return row.returned;
 });
 
-await step("relay: order 1 (DELIST) reaches Base", async () => relay());
+await step("Base: order 1 (DELIST), signed by attestors 1 and 2, applies at once (in the vetoed number)", async () => relay());
 
 await step("Base: buying LUMEN and adding liquidity are now refused; selling and leaving stay open", async () => {
   await buy("0.00002", { expectRevert: true });

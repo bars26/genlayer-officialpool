@@ -8,17 +8,24 @@ interface ISymbol {
 /// @title OfficialRegistry
 /// @notice Base's copy of PoolGate's orders. PoolGate is a GenLayer Intelligent Contract: its validators decide that a
 /// project's own website presents a token's address as that token (on Base), and record LIST, REFRESH and DELIST
-/// orders, numbered 0, 1, 2, ... This registry applies those orders, in that order and each once, so that contracts on
-/// Base (OfficialPoolHook) can ask whether a token is tradable.
+/// orders, numbered 0, 1, 2, ..., each with the sha256 of its canonical text. Contracts on Base (OfficialPoolHook) ask
+/// this registry whether a token is tradable.
 ///
-/// - Orders arrive in sequence: order n is applied only after order n - 1, never twice, never skipped.
-/// - An order that does not fit is recorded as refused and the sequence moves on, so nothing can get stuck. A LIST is
-///   refused when the token has no code or its on-chain symbol() is not the symbol GenLayer's validators read.
-/// - Every applied order stores sha256 of the same text PoolGate hashes (`canonical`), so anyone can compare the two
-///   chains order by order (the OfficialPool site does).
+/// Base cannot read GenLayer, so no single key is trusted to say what an order was:
+/// - Attestors. An order is accepted only with signatures from `threshold` distinct attestors (2 of 3 here) over the
+///   sha256 of its canonical text. Each attestor reads the order from PoolGate on GenLayer and recomputes that hash
+///   before signing (scripts/attest.mjs). Anyone may submit a signed order and pay the gas.
+/// - The safe direction is immediate: a DELIST applies as soon as it is accepted.
+/// - The risky direction waits: a LIST or REFRESH (which make or keep a token tradable) is queued for `delay` seconds,
+///   when any single attestor can veto it. An honest attestor that sees a queued hash PoolGate never recorded vetoes it
+///   (scripts/watch.mjs). A vetoed number can be queued again with the order PoolGate recorded. After the delay anyone
+///   settles the order by sending its fields again; they must hash to the queued hash.
+/// - Per token, orders take effect in PoolGate's order: an older order settled after a newer one for the same token is
+///   refused. An order that does not fit (no contract, on-chain symbol differs, not listed, ...) is recorded as refused.
 ///
-/// Trust: the relayer is a watcher (Internet Court connector pattern B). It cannot list a token that PoolGate did not
-/// list without that showing as a mismatch of the two chains, and it cannot reorder, repeat or skip orders.
+/// What is left to trust: that not every attestor signs a forged LIST or ignores one for `delay` seconds. A vetoing
+/// attestor can delay a listing, never create one. The demo's three attestor keys are held by one person; the contract
+/// enforces the threshold whoever holds them.
 contract OfficialRegistry {
     enum Kind {
         NONE,
@@ -33,6 +40,14 @@ contract OfficialRegistry {
         DELISTED
     }
 
+    enum State {
+        None,
+        Queued,
+        Applied,
+        Refused,
+        Vetoed
+    }
+
     struct Listing {
         Status status;
         uint64 expires; // trading needs a confirmation newer than this minus PoolGate's 30 days
@@ -41,48 +56,142 @@ contract OfficialRegistry {
         string symbol;
     }
 
-    address public immutable relayer;
+    uint256 private constant HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0;
+
+    uint8 public immutable threshold;
+    uint64 public immutable delay;
+    address public immutable deployer;
+    address[] private _attestors;
+    mapping(address => uint8) public attestorIndex; // 1-based; 0: not an attestor
+
     /// @notice PoolGate's address on GenLayer Studio, for anyone comparing the two chains.
     string public gate;
+    /// @notice The next new order number this registry accepts.
     uint64 public nextSeq;
 
     mapping(address => Listing) internal listings;
+    mapping(address => uint64) public lastSeqOf; // token -> 1 + the last order applied to it (0: none)
     mapping(uint64 => bytes32) public orderHash;
-    mapping(uint64 => string) public refused; // order -> why it was refused ("" when applied)
+    mapping(uint64 => State) public state;
+    mapping(uint64 => uint64) public readyAt;
+    mapping(uint64 => string) public refused; // why an order was not applied
+    mapping(uint64 => string) public vetoReason;
 
+    event Queued(uint64 indexed seq, address indexed token, Kind kind, bytes32 hash, uint64 readyAt, uint256 signers);
+    event Vetoed(uint64 indexed seq, address indexed by, bytes32 hash, string reason);
     event Applied(
         uint64 indexed seq, address indexed token, Kind kind, uint64 expires, string site, string symbol, bytes32 hash
     );
     event Refused(uint64 indexed seq, address indexed token, Kind kind, string why, bytes32 hash);
 
-    error NotRelayer();
-    error OutOfOrder(uint64 expected);
+    error BadConfig();
+    error NotDeployer();
     error GateAlreadySet();
+    error NotAttestor();
+    error OutOfOrder(uint64 expected);
+    error BadSignature();
+    error UnknownSigner(address signer);
+    error DuplicateSigner(address signer);
+    error NotEnoughSignatures(uint256 have, uint256 need);
+    error NotQueued();
+    error TooEarly(uint64 readyAt);
+    error TooLate();
+    error NotTheQueuedOrder();
 
-    constructor(address relayer_, string memory gate_) {
-        relayer = relayer_;
+    constructor(address[] memory attestors_, uint8 threshold_, uint64 delay_, string memory gate_) {
+        uint256 n = attestors_.length;
+        if (n == 0 || n > 16 || threshold_ < 2 || threshold_ > n || 2 * uint256(threshold_) <= n) revert BadConfig();
+        for (uint256 i = 0; i < n; i++) {
+            address a = attestors_[i];
+            if (a == address(0) || attestorIndex[a] != 0) revert BadConfig();
+            attestorIndex[a] = uint8(i + 1);
+            _attestors.push(a);
+        }
+        threshold = threshold_;
+        delay = delay_;
+        deployer = msg.sender;
         gate = gate_;
+    }
+
+    function attestors() external view returns (address[] memory) {
+        return _attestors;
     }
 
     /// @notice Names PoolGate once, when the registry was deployed before it (each needs the other's address).
     function setGate(string calldata gate_) external {
-        if (msg.sender != relayer) revert NotRelayer();
+        if (msg.sender != deployer) revert NotDeployer();
         if (bytes(gate).length != 0) revert GateAlreadySet();
         gate = gate_;
     }
 
-    /// @notice Applies PoolGate's order `seq`. Only the relayer; only the next order.
-    function applyOrder(uint64 seq, address token, Kind kind, uint64 expires, string calldata site, string calldata symbol)
+    /// @notice What an attestor signs for an order hash (EIP-191 personal_sign of this 32-byte value).
+    function attestation(bytes32 hash) public view returns (bytes32) {
+        return keccak256(abi.encode("OfficialPool order", block.chainid, address(this), hash));
+    }
+
+    /// @notice Accepts PoolGate's order `seq` with `threshold` attestor signatures over its hash: a DELIST applies now,
+    /// a LIST or REFRESH is queued for `delay` seconds. `seq` is the next number, or a vetoed one again. Anyone may call.
+    function submit(
+        uint64 seq,
+        address token,
+        Kind kind,
+        uint64 expires,
+        string calldata site,
+        string calldata symbol,
+        bytes[] calldata signatures
+    ) external returns (bytes32 h) {
+        if (seq == nextSeq) nextSeq = seq + 1;
+        else if (seq > nextSeq || state[seq] != State.Vetoed) revert OutOfOrder(nextSeq);
+        h = sha256(bytes(canonical(seq, token, kind, expires, site, symbol)));
+        uint256 signers = _verify(h, signatures);
+        orderHash[seq] = h;
+        if (kind == Kind.DELIST) {
+            emit Queued(seq, token, kind, h, uint64(block.timestamp), signers);
+            _apply(seq, token, kind, expires, site, symbol, h);
+            return h;
+        }
+        uint64 at = uint64(block.timestamp) + delay;
+        state[seq] = State.Queued;
+        readyAt[seq] = at;
+        emit Queued(seq, token, kind, h, at, signers);
+    }
+
+    /// @notice Any one attestor stops a queued LIST or REFRESH before its delay ends (say why).
+    function veto(uint64 seq, string calldata reason) external {
+        if (attestorIndex[msg.sender] == 0) revert NotAttestor();
+        if (state[seq] != State.Queued) revert NotQueued();
+        if (block.timestamp >= readyAt[seq]) revert TooLate();
+        state[seq] = State.Vetoed;
+        vetoReason[seq] = reason;
+        emit Vetoed(seq, msg.sender, orderHash[seq], reason);
+    }
+
+    /// @notice After the delay, anyone settles a queued order by sending its fields again.
+    function settle(uint64 seq, address token, Kind kind, uint64 expires, string calldata site, string calldata symbol)
         external
         returns (bool applied)
     {
-        if (msg.sender != relayer) revert NotRelayer();
-        if (seq != nextSeq) revert OutOfOrder(nextSeq);
-        nextSeq = seq + 1;
+        if (state[seq] != State.Queued) revert NotQueued();
+        if (block.timestamp < readyAt[seq]) revert TooEarly(readyAt[seq]);
         bytes32 h = sha256(bytes(canonical(seq, token, kind, expires, site, symbol)));
-        orderHash[seq] = h;
-        string memory why = _check(token, kind, expires, symbol);
+        if (h != orderHash[seq]) revert NotTheQueuedOrder();
+        return _apply(seq, token, kind, expires, site, symbol, h);
+    }
+
+    function _apply(
+        uint64 seq,
+        address token,
+        Kind kind,
+        uint64 expires,
+        string calldata site,
+        string calldata symbol,
+        bytes32 h
+    ) internal returns (bool) {
+        string memory why = lastSeqOf[token] > seq
+            ? "a later order for this token was applied first"
+            : _check(token, kind, expires, symbol);
         if (bytes(why).length > 0) {
+            state[seq] = State.Refused;
             refused[seq] = why;
             emit Refused(seq, token, kind, why, h);
             return false;
@@ -97,6 +206,8 @@ contract OfficialRegistry {
         }
         l.expires = expires;
         l.seq = seq;
+        lastSeqOf[token] = seq + 1;
+        state[seq] = State.Applied;
         emit Applied(seq, token, kind, expires, site, symbol, h);
         return true;
     }
@@ -124,6 +235,32 @@ contract OfficialRegistry {
         }
         if (kind == Kind.DELIST) return l.status == Status.LISTED ? "" : "not listed";
         return "unknown kind";
+    }
+
+    function _verify(bytes32 h, bytes[] calldata signatures) internal view returns (uint256 seen) {
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", attestation(h)));
+        uint256 count;
+        for (uint256 i = 0; i < signatures.length; i++) {
+            address signer = _recover(digest, signatures[i]);
+            uint8 idx = attestorIndex[signer];
+            if (idx == 0) revert UnknownSigner(signer);
+            uint256 bit = 1 << idx;
+            if (seen & bit != 0) revert DuplicateSigner(signer);
+            seen |= bit;
+            count++;
+        }
+        if (count < threshold) revert NotEnoughSignatures(count, threshold);
+    }
+
+    function _recover(bytes32 digest, bytes calldata sig) internal pure returns (address signer) {
+        if (sig.length != 65) revert BadSignature();
+        bytes32 r = bytes32(sig[0:32]);
+        bytes32 s = bytes32(sig[32:64]);
+        uint8 v = uint8(sig[64]);
+        if (v < 27) v += 27;
+        if ((v != 27 && v != 28) || uint256(s) > HALF_N) revert BadSignature();
+        signer = ecrecover(digest, v, r, s);
+        if (signer == address(0)) revert BadSignature();
     }
 
     // --- views ---------------------------------------------------------------------------------------------------

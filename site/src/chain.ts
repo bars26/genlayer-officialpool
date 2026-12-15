@@ -45,12 +45,27 @@ export async function nextSeq(): Promise<number> {
   return Number(await base.readContract({ address: REGISTRY, abi: registryAbi, functionName: "nextSeq" }));
 }
 
-export async function baseOrder(seq: number): Promise<{ hash: string; refused: string }> {
-  const [hash, refused] = await Promise.all([
-    base.readContract({ address: REGISTRY, abi: registryAbi, functionName: "orderHash", args: [BigInt(seq)] }) as Promise<string>,
-    base.readContract({ address: REGISTRY, abi: registryAbi, functionName: "refused", args: [BigInt(seq)] }) as Promise<string>,
-  ]);
-  return { hash, refused };
+export type BaseOrder = { hash: string; state: "none" | "queued" | "applied" | "refused" | "vetoed"; readyAt: number; refused: string; vetoReason: string };
+
+export async function baseOrder(seq: number): Promise<BaseOrder> {
+  const r = (functionName: string) =>
+    base.readContract({ address: REGISTRY, abi: registryAbi, functionName, args: [BigInt(seq)] }) as Promise<any>;
+  const [hash, state, readyAt, refused, vetoReason] = await Promise.all([r("orderHash"), r("state"), r("readyAt"), r("refused"), r("vetoReason")]);
+  const states = ["none", "queued", "applied", "refused", "vetoed"] as const;
+  return { hash, state: states[Number(state)], readyAt: Number(readyAt), refused, vetoReason };
+}
+
+/** What the orders table shows for an order: Base's state, and whether Base holds the hash GenLayer recorded. */
+export function standing(genlayerHash: string, b: BaseOrder | null): { kind: "ok" | "bad" | "wait"; text: string } {
+  if (!b || b.state === "none") return { kind: "wait", text: "waiting for the attestors" };
+  if (b.state === "vetoed") return { kind: "wait", text: `vetoed on Base (${b.vetoReason}); to be submitted again` };
+  if (b.hash.toLowerCase() !== genlayerHash.toLowerCase()) return { kind: "bad", text: "Base holds a different hash" };
+  if (b.state === "queued") {
+    const at = new Date(b.readyAt * 1000).toISOString().slice(11, 16);
+    return { kind: "wait", text: `same hash · queued, can settle after ${at} UTC` };
+  }
+  if (b.state === "refused") return { kind: "bad", text: `same hash · refused on Base: ${b.refused}` };
+  return { kind: "ok", text: "same hash, applied" };
 }
 
 export async function tokenMeta(token: string): Promise<{ name: string; symbol: string } | null> {

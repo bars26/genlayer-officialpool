@@ -15,11 +15,12 @@ export const CREATE2_PROXY = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
 export const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"; // Circle's USDC on Base Sepolia: the base asset
 
 const KEYS = `${homedir()}/.config/genlayer-demos/officialpool-keys.json`;
-export const keys = JSON.parse(readFileSync(KEYS, "utf8"));
+// Demo keys live outside the repository; the scheduled watcher has only its own key (WATCHER_KEY) and no file.
+export const keys = existsSync(KEYS) ? JSON.parse(readFileSync(KEYS, "utf8")) : {};
 
 export const pub = createPublicClient({ chain: baseSepolia, transport: http(BASE_RPC) });
 export const wallet = (who) =>
-  createWalletClient({ chain: baseSepolia, transport: http(BASE_RPC), account: privateKeyToAccount(keys[who].key) });
+  createWalletClient({ chain: baseSepolia, transport: http(BASE_RPC), account: privateKeyToAccount(who.startsWith?.("0x") ? who : keys[who].key) });
 
 const DEPLOYMENTS = new URL("../deployments.json", import.meta.url);
 export const deployments = () => (existsSync(DEPLOYMENTS) ? JSON.parse(readFileSync(DEPLOYMENTS, "utf8")) : {});

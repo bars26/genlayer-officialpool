@@ -43,18 +43,32 @@ plain code over OfficialAddress's record, with no new reading.
 ## From GenLayer to Base
 
 Each listing change is an order with a sequence number. Its canonical text is
-`seq|token|KIND|expires|site|symbol`, and PoolGate stores its sha256. A relayer copies orders to
-`OfficialRegistry.applyOrder`, which:
+`seq|token|KIND|expires|site|symbol`, and PoolGate stores its sha256. Base cannot read GenLayer before mainnet, so no
+single key is trusted to say what an order was (the first version had one relayer key; the review showed that key
+alone could list any token):
 
-- accepts orders only from the relayer address and only as `seq == nextSeq`, so orders cannot be skipped, reordered
-  or repeated;
-- computes the sha256 of the same text, so anyone can compare the two chains order by order (the site does);
-- refuses, and records why, an order that does not fit what it can check itself: `LIST` of a token already listed,
-  an address with no code, a token whose `symbol()` is not the order's symbol; `REFRESH` that is not newer; `DELIST`
-  of a token never listed.
+- **Two of three attestors sign.** `OfficialRegistry.submit` takes an order only with signatures from 2 of its 3
+  attestors over its sha256 (EIP-191, bound to the chain and the registry's address). Each attestor reads the order
+  from PoolGate on GenLayer and recomputes the hash before signing ([`scripts/attest.mjs`](scripts/attest.mjs)). One key
+  alone is refused (`NotEnoughSignatures`), and so are a key used twice and a key that is not an attestor.
+- **The risky direction waits.** A `DELIST` applies at once. A `LIST` or `REFRESH`, which makes or keeps a token
+  tradable, is queued for 30 minutes; during that time any single attestor can `veto` it. Attestor 3 is a watcher
+  ([`scripts/watch.mjs`](scripts/watch.mjs), and a [scheduled workflow](.github/workflows/watch.yml) every 10 minutes)
+  that vetoes any queued order PoolGate did not record. After the delay anyone settles the order by sending its fields
+  again; they must hash to the queued hash.
+- **Order and per-token order.** New numbers are taken as `seq == nextSeq`; a vetoed number can be submitted again with
+  the order PoolGate recorded. For one token, an order older than the last applied one is refused, so a `LIST` settled
+  late cannot undo a later `DELIST`.
+- **Base checks what it can.** It refuses, and records why, a `LIST` of a token already listed, an address with no code
+  or a token whose `symbol()` is not the order's symbol; a `REFRESH` that is not newer; a `DELIST` of a token never
+  listed. Both chains store sha256 of the same text, and the site compares them order by order.
 
-The relayer is trusted to be live, not to be right: it can delay an order, never change one. The relayer here is
-[`scripts/relay.mjs`](scripts/relay.mjs) and the site's [`/api/relay`](site/api/relay.ts), which anyone can trigger.
+What is left to trust: that not all three attestors sign a forged `LIST` or let it through for 30 minutes. A vetoing
+attestor can delay a listing, never create one. In this demo one person holds all three keys; the contract enforces
+the threshold whoever holds them, and independent operators would each run one. GenLayer's own bridge
+([studio bridge boilerplate](https://github.com/genlayer-foundation/genlayer-studio-bridge-boilerplate)) carries
+messages to EVM chains through a relayer role in the same way until mainnet; this registry asks more of it than a
+single key.
 
 ## What the hook does
 
@@ -73,34 +87,40 @@ reason as text for wallets and front ends.
 
 ## Live run
 
-On 14 December 2026, GenLayer Studio and Base Sepolia, with the demo project
+On 15 December 2026 (v1.1: attestors, delay and veto), GenLayer Studio and Base Sepolia, with the demo project
 [Lumen Garden](https://lumen-garden-bars26.vercel.app) and its token `LUMEN`
 ([`0x7b67…92ab`](https://sepolia.basescan.org/token/0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab)). An impostor with
 the same name and symbol is at [`0x2148…abaf`](https://sepolia.basescan.org/token/0x2148009ac1e3e55c60c0e01ef98810607f1dabaf).
-Every transaction is in [docs/REPRODUCTION.md](docs/REPRODUCTION.md).
+Every transaction is in [docs/REPRODUCTION.md](docs/REPRODUCTION.md); the v1 run (single relayer) is kept in
+[docs/REPRODUCTION-v1.md](docs/REPRODUCTION-v1.md).
 
 | # | Step | Result | Transaction |
 |---|---|---|---|
-| 1 | The token page of Lumen Garden presents LUMEN as the site's own | OfficialAddress: `OFFICIAL` | [GenLayer](https://explorer-studio.genlayer.com/tx/0x9946536e8ef53b9ebd256bbdf7a88e6e6afd8c52b8bfe3c87381f56ab64bd34b) |
-| 2 | Vouch for the impostor (same name and symbol, other address) | Refused: OfficialAddress has no record of it on the site | [GenLayer](https://explorer-studio.genlayer.com/tx/0xfaa9e952bec5046262ff3951358d17206b84e7d38d781c8c442a02b2565b8d3e) |
-| 3 | Create an ETH pool for the impostor on Uniswap v4 | Reverted: `NotListed` from the hook | [Base](https://sepolia.basescan.org/tx/0x9fb03132846a6b90748ae8ff3325fd53e36a674ce0479e4946f61b48fa9fa0c1) |
-| 4 | Vouch for LUMEN: validators read it from Base and the site's passage | Listed, order #0 `LIST` until 13 Jan 2027 | [GenLayer](https://explorer-studio.genlayer.com/tx/0x0a9a7b53e26935b38d8543846cd0eecf5e337d5beedf758a13bb3696e6148637) |
-| 5 | Relay order #0 to OfficialRegistry | Applied; same sha256 on both chains | [Base](https://sepolia.basescan.org/tx/0x1f6f38cde67961a8a1eaba2ce0d85958a25a3a97a89ac200bd4693974095a5ea) |
-| 6 | Create and fill the ETH/LUMEN pool through the hook | Pool created, liquidity added | [Base](https://sepolia.basescan.org/tx/0xf90d1dbf0b1c6b4db9a116f6a6b366c35dcd55bc5a17f4bbe002aa71e90b1b62) · [Base](https://sepolia.basescan.org/tx/0xe26378502aa87b949b417104104175f9ef13f1287c017d89ddcf3e4b3ac81d71) |
-| 7 | Buy and sell LUMEN | Both OK | [Base](https://sepolia.basescan.org/tx/0xb20917d5fb776d5bb0ef30084fdbbfdcffb004cc5274f4c352d984ce8abcb464) · [Base](https://sepolia.basescan.org/tx/0x135e7b1557aa5f641da38bb170725b880c88da3164a11b4caae5569759e85d00) |
-| 8 | The site's security notice warns about LUMEN | OfficialAddress: `NOT_OFFICIAL` (`WARNING`) | [GenLayer](https://explorer-studio.genlayer.com/tx/0xfdc0cac1cbea280831b37a0a0c48dcc551efcbf47b1cfcd9f0e838e5279ec87f) |
-| 9 | Recheck LUMEN on PoolGate | Order #1 `DELIST`, plain code, no new reading | [GenLayer](https://explorer-studio.genlayer.com/tx/0xf62d7848a0fdb38f7779e9b14e4bf994fb92f477d30d153a1a871260a3e6e708) |
-| 10 | Relay order #1 | Applied; same sha256 on both chains | [Base](https://sepolia.basescan.org/tx/0xa9c373f4ff22558db8b3e5f36f18a868a2f045f730dee1708fce398471950fe4) |
-| 11 | Buy LUMEN / add liquidity | Reverted: `BuyClosed` / `NotTradable` from the hook | [Base](https://sepolia.basescan.org/tx/0x8d8908923b26e423d8d85c4b4f95d09eadd74bc0631e1521614093695f41fc0e) · [Base](https://sepolia.basescan.org/tx/0xaa09acc860cae45e60505230577896ef6526faa95d378bb82cdc9cc31934d1c9) |
-| 12 | Sell LUMEN / remove liquidity | Both OK: nobody is trapped | [Base](https://sepolia.basescan.org/tx/0x84552a4a82c0fc9a546f2c6f1015eede878d1ddce76e7f90e56eb338265d1339) · [Base](https://sepolia.basescan.org/tx/0x16e81f951f8c3d3d60f0d1334aaab9377da5140c8d9e217119ddda637b08f2e7) |
-| 13 | Vouch for LUMEN again | Refused: the site's claim is `NOT_OFFICIAL` | [GenLayer](https://explorer-studio.genlayer.com/tx/0x2fc9bf5d876dc1506fc729abdfd1d167a209f15545f375d652746cb01d0e62ab) |
+| 1 | The token page of Lumen Garden presents LUMEN as the site's own | OfficialAddress: `OFFICIAL` | [GenLayer](https://explorer-studio.genlayer.com/tx/0x6e80af0ce57dc42775fba259d3fd199d61a0db5036f04a7593d8bbd5c4bc0618) |
+| 2 | Vouch for the impostor (same name and symbol, other address) | Refused: OfficialAddress has no record of it on the site | [GenLayer](https://explorer-studio.genlayer.com/tx/0xbeeeb0470c8c6ba9a57d81db1bf86dec59324f41d7959bb12d8b290402167c28) |
+| 3 | Create an ETH pool for the impostor on Uniswap v4 | Reverted: `NotListed` from the hook | [Base](https://sepolia.basescan.org/tx/0x2ac417cc7e2f7f784e4f6abeea39094293ba0678b20ae38d71e8d96e57f953a3) |
+| 4 | Vouch for LUMEN: validators read it from Base and the site's passage | Listed, order #0 `LIST` | [GenLayer](https://explorer-studio.genlayer.com/tx/0xf8fbc8b4194a52a2bfd4e2c61ae37b2fc37f927f6df141778089f581bce6a5cb) |
+| 5 | Attestors 1 and 2 read order #0 on GenLayer, sign it; it is submitted | Queued for 30 minutes, same sha256 on both chains | [Base](https://sepolia.basescan.org/tx/0x179d5319adf444bd77d6337c963ead0488db9836cd6a396e8d5a1af2bdbf86ed) |
+| 6 | **The review's attack, one key:** a `LIST` of the impostor (matching symbol, future expiry) as order #1 | Reverted: `NotEnoughSignatures(1, 2)` | [Base](https://sepolia.basescan.org/tx/0xec57c9900e5dd78fc310a4e07e55574edd370587ba7798dc8ab6e6595744c56f) |
+| 7 | **The same `LIST`, attestors 1 and 2 compromised** | Queued, not tradable during the delay | [Base](https://sepolia.basescan.org/tx/0x7f02db8b3e4f195583958829e0e06d828027b6f85d0dac8261f10f4495a0aa82) |
+| 8 | The watcher (attestor 3) compares with PoolGate: "PoolGate has no order 1" | Vetoed; the impostor's pool is still refused (`NotListed`) | [Base](https://sepolia.basescan.org/tx/0x38c1c222ef9032dd563d33411bf88ac1925ea70da3ecb41a80da3931f31b8203) · [Base](https://sepolia.basescan.org/tx/0x418de9d8d34010600969abdc93f0553ceb6f30c56e1f2e1796698837d7233a47) |
+| 9 | After 30 minutes, settle order #0 | Applied: LUMEN listed on Base | [Base](https://sepolia.basescan.org/tx/0x60e126b785a90f98d554a3dc780edfb9d3e172d69b93782635ce4e1d1e2723cc) |
+| 10 | Create and fill the ETH/LUMEN pool through the hook | Pool created, liquidity added | [Base](https://sepolia.basescan.org/tx/0x55150c7ed3a273811b94ac300220414f873fcdc19765600db7edcf7a53700ca6) · [Base](https://sepolia.basescan.org/tx/0xe272b577c775b5013962d24ca4fa6f95913cf61bf090480a1861205f4e89090a) |
+| 11 | Buy and sell LUMEN | Both OK | [Base](https://sepolia.basescan.org/tx/0xce82dec08c95d588456bd0773d566786b7f43a6f4644f1e91dfda8a83ecf40e6) · [Base](https://sepolia.basescan.org/tx/0xa7a8ce40686d91eabb3c3c3c92fa07c31e09b5b287ddf9d15c58b4d8298491d4) |
+| 12 | The site's security notice warns about LUMEN | OfficialAddress: `NOT_OFFICIAL` (`WARNING`) | [GenLayer](https://explorer-studio.genlayer.com/tx/0x09fc0b5d6d86ad332306fc7b7c6e397bf88776cce8006434e5de8ec94b701258) |
+| 13 | Recheck LUMEN on PoolGate | Order #1 `DELIST`, plain code, no new reading | [GenLayer](https://explorer-studio.genlayer.com/tx/0xe089e91592e6dccdecce549310dc9ed2681c50dba532faf6c61fa5ca81029667) |
+| 14 | Attestors 1 and 2 sign the `DELIST`; submitted in the vetoed number #1 | Applied at once (the safe direction does not wait), same sha256 | [Base](https://sepolia.basescan.org/tx/0x1b62067ee97d3894ed989e5dd9dd1e4573fa402508c32ef40311938e8b7ec796) |
+| 15 | Buy LUMEN / add liquidity | Reverted: `BuyClosed` / `NotTradable` from the hook | [Base](https://sepolia.basescan.org/tx/0x8b2b269b5b94eb27a2592d97574ffea622c480e655efd5200c55bd8e5a3993a4) · [Base](https://sepolia.basescan.org/tx/0x7ccefa92821386bbf0b358bedd7322a17f01419c0b55883da92a2d6ecdaade87) |
+| 16 | Sell LUMEN / remove liquidity | Both OK: nobody is trapped | [Base](https://sepolia.basescan.org/tx/0x17b799c244ed9b3ee822c478bc2e48f37032b09907034188c8f91215574874f0) · [Base](https://sepolia.basescan.org/tx/0xed3f5c0f574352edb87436c4468382d370aee73705042fe769c64e4b779df316) |
+| 17 | Vouch for LUMEN again | Refused: the site's claim is `NOT_OFFICIAL` | [GenLayer](https://explorer-studio.genlayer.com/tx/0x4773b15cc227da4c05d264f3b9947a58359aa95ff8788962d51e63f6bc799a66) |
 
-PoolGate `stats()` after the run: 1 token, 0 listed, 2 orders; both orders have the same sha256 on GenLayer and Base.
+PoolGate `stats()` after the run: tokens 1, listed 0, orders 2; both orders have the same sha256 on
+GenLayer and Base, and the forged order's hash is on Base only as a vetoed entry.
 
 ### From the site, with MetaMask
 
-After the run, the same token was listed again from [the site](https://officialpool-bars26.vercel.app/#act) with a
-MetaMask wallet (`0x4F80…06bf`), one transaction per button, on 14 December 2026:
+On the v1 contracts (single relayer), the same token was listed again from [the site](https://officialpool-bars26.vercel.app/#act)
+with a MetaMask wallet (`0x4F80…06bf`), one transaction per button, on 14 December 2026:
 
 | # | Button | Result | Transaction |
 |---|---|---|---|
@@ -108,14 +128,16 @@ MetaMask wallet (`0x4F80…06bf`), one transaction per button, on 14 December 20
 | 2 | List the token | Order #2 `LIST`; the site's `/api/relay` applied it on Base, same sha256 | [GenLayer](https://explorer-studio.genlayer.com/tx/0x3b2ed4d6587d0507b7d0d9609527a06322aff1cadb19670c2ac78b571b5b8330) · [Base](https://sepolia.basescan.org/tx/0x27df4632d8202a8e06d25c2d06f950208de83ab99ea91a7ae66b976e6f357aaf) |
 | 3 | Create an ETH pool, 1% tier | ETH/LUMEN pool `0xd6d6…456e` (fee 10000, tick spacing 200) created through the hook | [Base](https://sepolia.basescan.org/tx/0x4f0d3e8aff0aac306c4954d7d860d98818ccb34f6e9d9d2064f590e384ef1ab0) |
 
-Contracts: PoolGate
-[`0x2450f71b687a8BE9A3eA58D948dc24a853778EC2`](https://explorer-studio.genlayer.com/address/0x2450f71b687a8BE9A3eA58D948dc24a853778EC2)
+Contracts (v1.1): PoolGate
+[`0x64938A24dd917714e3dC708Bea2C70f831F68771`](https://explorer-studio.genlayer.com/address/0x64938A24dd917714e3dC708Bea2C70f831F68771)
 (Studio), OfficialRegistry
-[`0x2939a69a183250b1b25835c56d408fb5a4c6100d`](https://sepolia.basescan.org/address/0x2939a69a183250b1b25835c56d408fb5a4c6100d),
+[`0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246`](https://sepolia.basescan.org/address/0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246)
+(attestors `0x42f02B1e8ADbAA629B8B334BE65b866455440eeb`, `0x999f9faC3a9d7229D048Da5eCc8010E19cCDe63F`, `0xB50CA894c5Ffc845e979C4e280c48d4fEa2Cd97C`, 2 of 3, 30-minute delay),
 OfficialPoolHook
-[`0x844E450B4f90483F61d98e5c66453DA73b8CA880`](https://sepolia.basescan.org/address/0x844E450B4f90483F61d98e5c66453DA73b8CA880)
+[`0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880`](https://sepolia.basescan.org/address/0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880)
 on Base Sepolia, against Uniswap's own v4 PoolManager
-[`0x05E7…3408`](https://sepolia.basescan.org/address/0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408).
+[`0x05E7…3408`](https://sepolia.basescan.org/address/0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408). The v1 contracts
+(single relayer: registry `0x2939…100d`, hook `0x844E…A880`, PoolGate `0x2450…8EC2`) are superseded.
 
 ## Run it
 
@@ -144,7 +166,8 @@ node scripts/demo.mjs                                               # resumable,
 node scripts/reproduction.mjs                                       # docs/REPRODUCTION.md
 ```
 
-The site is in [`site/`](site) (Vite; `/api/relay` needs `RELAYER_KEY`).
+The site is in [`site/`](site) (Vite; `/api/relay` needs `SUBMITTER_KEY`, `ATTESTOR1_KEY` and `ATTESTOR2_KEY`; the
+watcher workflow needs the repository secret `WATCHER_KEY`).
 
 ## Limits
 
@@ -152,8 +175,9 @@ The site is in [`site/`](site) (Vite; `/api/relay` needs `RELAYER_KEY`).
   the project. A scam's own site can list the scam's token.
 - **The site is the authority.** Whoever controls the site controls the listing, including after a takeover; a
   security notice on the site is also what ends it.
-- **One relayer.** It cannot change orders, but it can stop relaying. A second relayer would need the registry to
-  accept more than one address; the sequence rule already makes that safe.
+- **Attestors, not proofs.** Base accepts what 2 of 3 attestors sign and none vetoes in 30 minutes. If attestors stop
+  signing, orders stop; if all three collude, they can list a token PoolGate never listed. A `DELIST` they withhold
+  leaves a token tradable until its expiry (at most 30 days after the site's last confirmation).
 - **Existing positions.** Delisting stops buys and new liquidity in every pool with the hook. It cannot stop trading
   of the same token in pools without the hook, which is the point: buyers can choose pools that check.
 - **Testnets only.** GenLayer Studio and Base Sepolia; the demo tokens have no value.

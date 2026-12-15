@@ -17,7 +17,9 @@ import {DemoToken} from "../src/DemoToken.sol";
 contract OfficialPoolTest is Test, Deployers {
     OfficialRegistry registry;
     OfficialPoolHook hook;
-    address relayer = makeAddr("relayer");
+    uint256[3] pk = [uint256(0xA11CE), uint256(0xB0B), uint256(0xCA401)];
+    address[3] att;
+    uint64 constant DELAY = 1800;
     MockERC20 base; // the base asset (USDC in the demo)
     MockERC20 lumen; // the token the project's site presents
     MockERC20 fake; // never listed
@@ -31,7 +33,12 @@ contract OfficialPoolTest is Test, Deployers {
         base = MockERC20(Currency.unwrap(deployMintAndApproveCurrency()));
         lumen = MockERC20(Currency.unwrap(deployMintAndApproveCurrency()));
         fake = MockERC20(Currency.unwrap(deployMintAndApproveCurrency()));
-        registry = new OfficialRegistry(relayer, "0xPoolGateOnStudio");
+        address[] memory a = new address[](3);
+        for (uint256 i = 0; i < 3; i++) {
+            att[i] = vm.addr(pk[i]);
+            a[i] = att[i];
+        }
+        registry = new OfficialRegistry(a, 2, DELAY, "0xPoolGateOnStudio");
         uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG);
         address at = address(flags | (uint160(0x4444) << 144));
         deployCodeTo("OfficialPoolHook.sol:OfficialPoolHook", abi.encode(manager, registry, address(base)), at);
@@ -46,12 +53,39 @@ contract OfficialPoolTest is Test, Deployers {
         return PoolKey(Currency.wrap(c0), Currency.wrap(c1), 3000, 60, IHooks(address(hook)));
     }
 
+    function _hash(uint64 n, address token, OfficialRegistry.Kind kind, uint64 expires, string memory symbol)
+        internal
+        view
+        returns (bytes32)
+    {
+        return sha256(bytes(registry.canonical(n, token, kind, expires, "lumen.example.org", symbol)));
+    }
+
+    function _sig(uint256 key, bytes32 h) internal view returns (bytes memory) {
+        bytes32 d = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", registry.attestation(h)));
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(key, d);
+        return abi.encodePacked(r, s_, v);
+    }
+
+    function _sigs(uint256 k1, uint256 k2, bytes32 h) internal view returns (bytes[] memory s_) {
+        s_ = new bytes[](2);
+        s_[0] = _sig(k1, h);
+        s_[1] = _sig(k2, h);
+    }
+
+    /// PoolGate's next order, signed by attestors 1 and 2: a DELIST applies at once, the rest after the delay.
     function _order(address token, OfficialRegistry.Kind kind, uint64 expires, string memory symbol)
         internal
         returns (bool)
     {
-        vm.prank(relayer);
-        return registry.applyOrder(seq++, token, kind, expires, "lumen.example.org", symbol);
+        uint64 n = seq++;
+        bytes[] memory sigs = _sigs(pk[0], pk[1], _hash(n, token, kind, expires, symbol));
+        registry.submit(n, token, kind, expires, "lumen.example.org", symbol, sigs);
+        if (kind != OfficialRegistry.Kind.DELIST) {
+            vm.warp(block.timestamp + DELAY);
+            registry.settle(n, token, kind, expires, "lumen.example.org", symbol);
+        }
+        return registry.state(n) == OfficialRegistry.State.Applied;
     }
 
     function _list(address token) internal {
@@ -80,19 +114,14 @@ contract OfficialPoolTest is Test, Deployers {
 
     // --- registry ------------------------------------------------------------------------------------------------
 
-    function test_onlyTheRelayerAppliesOrders() public {
-        vm.expectRevert(OfficialRegistry.NotRelayer.selector);
-        registry.applyOrder(0, address(lumen), OfficialRegistry.Kind.LIST, 1, "lumen.example.org", "TEST");
-    }
-
     function test_ordersArriveInSequence() public {
-        vm.prank(relayer);
+        bytes[] memory s1 = _sigs(pk[0], pk[1], _hash(1, address(lumen), OfficialRegistry.Kind.LIST, 1, "TEST"));
         vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.OutOfOrder.selector, 0));
-        registry.applyOrder(1, address(lumen), OfficialRegistry.Kind.LIST, 1, "lumen.example.org", "TEST");
+        registry.submit(1, address(lumen), OfficialRegistry.Kind.LIST, 1, "lumen.example.org", "TEST", s1);
         _list(address(lumen));
-        vm.prank(relayer);
+        bytes[] memory s0 = _sigs(pk[1], pk[2], _hash(0, address(lumen), OfficialRegistry.Kind.DELIST, 0, "TEST"));
         vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.OutOfOrder.selector, 1));
-        registry.applyOrder(0, address(lumen), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST");
+        registry.submit(0, address(lumen), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST", s0);
     }
 
     function test_aListWhoseSymbolDiffersIsRefusedAndTheSequenceMovesOn() public {
@@ -122,16 +151,130 @@ contract OfficialPoolTest is Test, Deployers {
         assertTrue(registry.tradable(address(lumen)));
     }
 
-    function test_theGateIsNamedOnce() public {
-        OfficialRegistry r = new OfficialRegistry(relayer, "");
-        vm.expectRevert(OfficialRegistry.NotRelayer.selector);
+    function test_theGateIsNamedOnceByTheDeployer() public {
+        address[] memory a = new address[](3);
+        for (uint256 i = 0; i < 3; i++) a[i] = att[i];
+        OfficialRegistry r = new OfficialRegistry(a, 2, DELAY, "");
+        vm.prank(att[0]);
+        vm.expectRevert(OfficialRegistry.NotDeployer.selector);
         r.setGate("0xabc");
-        vm.prank(relayer);
         r.setGate("0xabc");
         assertEq(r.gate(), "0xabc");
-        vm.prank(relayer);
         vm.expectRevert(OfficialRegistry.GateAlreadySet.selector);
         r.setGate("0xdef");
+    }
+
+    function test_badConfigsAreRefused() public {
+        address[] memory a = new address[](3);
+        for (uint256 i = 0; i < 3; i++) a[i] = att[i];
+        vm.expectRevert(OfficialRegistry.BadConfig.selector);
+        new OfficialRegistry(a, 1, DELAY, ""); // one key alone
+        a[2] = a[1];
+        vm.expectRevert(OfficialRegistry.BadConfig.selector);
+        new OfficialRegistry(a, 2, DELAY, ""); // the same key twice
+    }
+
+    // --- the v1 review's case: a LIST PoolGate never issued ---------------------------------------------------------
+
+    function _forged() internal view returns (bytes32) {
+        // An unlisted contract, its matching symbol, a future expiry.
+        return _hash(0, address(fake), OfficialRegistry.Kind.LIST, uint64(block.timestamp + 30 * DAY), "TEST");
+    }
+
+    function test_oneKeyCannotListAToken() public {
+        bytes[] memory one = new bytes[](1);
+        one[0] = _sig(pk[0], _forged());
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.NotEnoughSignatures.selector, 1, 2));
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", one);
+        assertFalse(registry.tradable(address(fake)));
+    }
+
+    function test_theSameKeyTwiceOrAStrangerDoesNotCount() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory twice = _sigs(pk[0], pk[0], _forged());
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.DuplicateSigner.selector, att[0]));
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", twice);
+        bytes[] memory stranger = _sigs(pk[0], 0xBAD, _forged());
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.UnknownSigner.selector, vm.addr(0xBAD)));
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", stranger);
+    }
+
+    function test_aQueuedListIsNotTradableDuringTheDelay() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory sigs = _sigs(pk[0], pk[1], _forged());
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
+        assertEq(uint8(registry.state(0)), uint8(OfficialRegistry.State.Queued));
+        assertFalse(registry.tradable(address(fake)));
+        assertEq(hook.canCreate(address(base), address(fake)), "not listed by PoolGate");
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.TooEarly.selector, uint64(block.timestamp + DELAY)));
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
+    }
+
+    function test_aForgedListByTwoKeysIsVetoedByTheThird() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory sigs = _sigs(pk[0], pk[1], _forged());
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
+        vm.prank(att[2]); // the watcher: PoolGate has no such order
+        registry.veto(0, "PoolGate has no order 0");
+        vm.warp(block.timestamp + DELAY);
+        vm.expectRevert(OfficialRegistry.NotQueued.selector);
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
+        assertFalse(registry.tradable(address(fake)));
+        PoolKey memory k = _key(address(base), address(fake));
+        vm.expectRevert(
+            _wrapped(IHooks.beforeInitialize.selector, abi.encodeWithSelector(OfficialPoolHook.NotListed.selector, fake))
+        );
+        manager.initialize(k, SQRT_PRICE_1_1);
+        // The number is used again for the order PoolGate did record (here: a LIST of lumen).
+        uint64 exp2 = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory real = _sigs(pk[1], pk[2], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "TEST"));
+        registry.submit(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "lumen.example.org", "TEST", real);
+        vm.warp(block.timestamp + DELAY);
+        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "lumen.example.org", "TEST"));
+        assertTrue(registry.tradable(address(lumen)));
+    }
+
+    function test_vetoOnlyByAnAttestorInTimeAndNeverForADelist() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory sigs = _sigs(pk[0], pk[1], _forged());
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
+        vm.expectRevert(OfficialRegistry.NotAttestor.selector);
+        registry.veto(0, "no");
+        vm.warp(block.timestamp + DELAY);
+        vm.prank(att[2]);
+        vm.expectRevert(OfficialRegistry.TooLate.selector);
+        registry.veto(0, "late");
+        assertTrue(registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST"));
+        bytes[] memory d = _sigs(pk[0], pk[2], _hash(1, address(fake), OfficialRegistry.Kind.DELIST, 0, "TEST"));
+        registry.submit(1, address(fake), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST", d);
+        assertFalse(registry.tradable(address(fake))); // a DELIST applies at once
+        vm.prank(att[2]);
+        vm.expectRevert(OfficialRegistry.NotQueued.selector);
+        registry.veto(1, "nothing to veto");
+    }
+
+    function test_settleNeedsTheQueuedFields() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
+        bytes[] memory sigs = _sigs(pk[0], pk[1], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "TEST"));
+        registry.submit(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
+        vm.warp(block.timestamp + DELAY);
+        vm.expectRevert(OfficialRegistry.NotTheQueuedOrder.selector);
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
+        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST"));
+    }
+
+    function test_aListSettledAfterALaterDelistIsRefused() public {
+        _list(address(lumen)); // order 0
+        uint64 exp = uint64(block.timestamp + 40 * DAY);
+        bytes[] memory r = _sigs(pk[0], pk[1], _hash(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "TEST"));
+        registry.submit(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "lumen.example.org", "TEST", r);
+        bytes[] memory d = _sigs(pk[0], pk[1], _hash(2, address(lumen), OfficialRegistry.Kind.DELIST, 0, "TEST"));
+        registry.submit(2, address(lumen), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST", d);
+        vm.warp(block.timestamp + DELAY);
+        assertFalse(registry.settle(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "lumen.example.org", "TEST"));
+        assertEq(registry.refused(1), "a later order for this token was applied first");
+        assertFalse(registry.tradable(address(lumen)));
     }
 
     function test_theOrderHashIsSha256OfTheSameTextPoolGateHashes() public view {
@@ -149,10 +292,9 @@ contract OfficialPoolTest is Test, Deployers {
     }
 
     function test_appliedOrdersStoreTheirHash() public {
+        uint64 exp = uint64(block.timestamp + 30 * DAY);
         _list(address(lumen));
-        string memory text = registry.canonical(
-            0, address(lumen), OfficialRegistry.Kind.LIST, uint64(block.timestamp + 30 * DAY), "lumen.example.org", "TEST"
-        );
+        string memory text = registry.canonical(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
         assertEq(registry.orderHash(0), sha256(bytes(text)));
     }
 

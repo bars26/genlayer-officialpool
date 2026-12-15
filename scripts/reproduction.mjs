@@ -17,11 +17,14 @@ const note = (n) => (n == null ? "" : typeof n === "string" ? n : "`" + cut(JSON
 const out = ["# Live run", ""];
 out.push(
   "Run by `scripts/demo.mjs` with throwaway accounts on two test networks: GenLayer Studio and Base Sepolia.",
-  "**scout** reads pages and calls PoolGate; **relayer** applies orders on Base; **trader** creates and trades pools; **deployer** made the demo tokens.",
+  "**scout** reads pages and calls PoolGate; **attestor1** and **attestor2** read each order on GenLayer and sign its sha256;",
+  "**attestor3** is the watcher that vetoes forged listings; **relayer** only sends signed orders and settles them (gas, no",
+  "say); **trader** creates and trades pools; **deployer** made the demo tokens. In this demo one person holds all three",
+  "attestor keys; the contract enforces the threshold whoever holds them.",
   "",
   `- PoolGate (GenLayer Studio): ${gad(d.gate)}. Check its code: \`node scripts/verify-code.mjs ${d.gate}\`.`,
   `- OfficialAddress v1.1 (GenLayer Studio): ${gad(d.official_address)} ([source](https://github.com/bars26/genlayer-officialaddress)).`,
-  `- OfficialRegistry (Base Sepolia): ${bad(d.registry)}, relayer \`${d.relayer}\`.`,
+  `- OfficialRegistry (Base Sepolia): ${bad(d.registry)}: ${d.threshold} of ${d.attestors.length} attestors (${d.attestors.map((a) => `\`${a}\``).join(", ")}) must sign; a LIST or REFRESH waits ${d.delay_seconds / 60} minutes, when any one attestor can veto it.`,
   `- OfficialPoolHook (Base Sepolia): ${bad(d.hook)} (CREATE2 salt \`${d.hook_salt}\`, flags 0x2880).`,
   `- Uniswap v4 PoolManager (Base Sepolia): ${bad("0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408")}.`,
   `- LUMEN: ${bad(d.lumen)}; the impostor with the same name and symbol: ${bad(d.impostor)}.`,
@@ -39,7 +42,11 @@ for (const s of run.steps) {
   }
   if (s.base?.length) {
     out.push("Base Sepolia:", "", "| Who | Call | Result | Transaction |", "|---|---|---|---|");
-    for (const t of s.base) out.push(`| ${t.who ?? "relayer"} | ${cell(t.what)} | ${t.ok ? "OK" : `reverted: \`${cell(t.reverted ?? "")}\``} | ${btx(t.tx)} |`);
+    for (const t of s.base) {
+      const extra = [t.same === true ? "same sha256 as GenLayer" : t.same === false ? "**different from GenLayer**" : "",
+        t.ready_at ? `ready ${t.ready_at.slice(11, 16)} UTC` : "", t.refused ? `refused: ${t.refused}` : ""].filter(Boolean).join("; ");
+      out.push(`| ${t.who ?? "relayer"} | ${cell(t.what)} | ${t.ok ? "OK" : `reverted: \`${cell(t.reverted ?? "")}\``}${extra ? `; ${cell(extra)}` : ""} | ${btx(t.tx)} |`);
+    }
     out.push("");
   }
 }

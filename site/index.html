@@ -35,7 +35,7 @@
         <ol class="flow">
           <li><b>1 · The site</b><span>OfficialAddress reads a page of the project's site: does it present this address as its own token?</span></li>
           <li><b>2 · GenLayer</b><span>PoolGate checks that claim is fresh, and validators read the token's name and symbol from Base themselves.</span></li>
-          <li><b>3 · The relayer</b><span>Orders go to OfficialRegistry on Base in order, each once. Both chains store the same sha256 of each order.</span></li>
+          <li><b>3 · Attestors</b><span>Two of three attestors sign each order after reading it on GenLayer. A DELIST applies at once; a LIST waits 30 minutes, when any one attestor can veto it. Both chains store the same sha256 of each order.</span></li>
           <li><b>4 · Uniswap v4</b><span>OfficialPoolHook checks the registry on pool creation, every liquidity add and every buy.</span></li>
         </ol>
         <p class="addrs" id="addrs"></p>
@@ -57,7 +57,7 @@
         <p class="muted" id="stats"></p>
         <table><thead><tr><th>Symbol</th><th>Token</th><th>Site</th><th>Status</th><th>Until</th></tr></thead><tbody id="tokens"></tbody></table>
         <h2 class="gap">Order book</h2>
-        <p class="muted">Every order PoolGate wrote, and what OfficialRegistry on Base stored for the same number. The relayer can delay an order; it cannot change, skip, reorder or repeat one.</p>
+        <p class="muted">Every order PoolGate wrote, and what OfficialRegistry on Base stored for the same number. Base takes an order only with two attestor signatures over GenLayer's hash; a LIST then waits 30 minutes, when any one attestor can veto it, so a forged LIST needs every attestor to sign it or look away.</p>
         <table><thead><tr><th>#</th><th>Kind</th><th>Token</th><th>Why</th><th>sha256</th><th>On Base</th></tr></thead><tbody id="orders"></tbody></table>
       </section>
 
@@ -75,7 +75,7 @@
           <button id="btn-vouch">2 · List the token (PoolGate)</button>
           <button id="btn-pool">3 · Create an ETH pool (Uniswap v4)</button>
           <button id="btn-recheck" class="ghost">Recheck a listing</button>
-          <button id="btn-relay" class="ghost">Run the relayer</button>
+          <button id="btn-relay" class="ghost">Submit and settle</button>
         </div>
         <p id="act-status" class="status"></p>
       </section>

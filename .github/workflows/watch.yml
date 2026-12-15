@@ -1,0 +1,31 @@
+name: Watcher (attestor 3)
+
+# Attestor 3 of OfficialRegistry: every 10 minutes, compares each LIST or REFRESH queued on Base with the order PoolGate
+# recorded on GenLayer and vetoes any that differs. Its key is the repository secret WATCHER_KEY; nothing else here
+# can sign. Anyone can run the same check: node scripts/watch.mjs --dry
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: node scripts/watch.mjs
+        env:
+          WATCHER_KEY: ${{ secrets.WATCHER_KEY }}

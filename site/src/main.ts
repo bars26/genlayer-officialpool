@@ -1,6 +1,6 @@
 import "./style.css";
 import { isAddress, type Hex } from "viem";
-import { baseOrder, claimOf, gateListing, gateOrders, gateStats, gateTokens, nextSeq, onBase, tokenMeta } from "./chain";
+import { baseOrder, claimOf, gateListing, gateOrders, gateStats, gateTokens, nextSeq, onBase, standing, tokenMeta } from "./chain";
 import { BASESCAN, DEMO_SITE, HOOK, IMPOSTOR, LUMEN, OFFICIAL_ADDRESS, POOL_GATE, REGISTRY, STUDIO_EXPLORER } from "./config";
 import { connect, createPool, readPage, recheck, relay, vouch } from "./wallet";
 
@@ -102,13 +102,12 @@ async function renderOrders() {
   try {
     const [feed, next] = await Promise.all([gateOrders(0), nextSeq()]);
     const rows = await Promise.all((feed.orders as any[]).map(async (o) => {
-      const relayed = o.seq < next;
-      const b = relayed ? await baseOrder(o.seq) : null;
-      const same = b && b.hash.toLowerCase() === o.hash.toLowerCase();
+      const b = o.seq < next ? await baseOrder(o.seq) : null;
+      const st = standing(o.hash, b);
       return `<tr>
         <td>#${o.seq}</td><td>${esc(o.kind)}</td><td>${esc(o.symbol)} ${baseAddr(o.token)}</td><td class="reason">${esc(o.reason)}</td>
         <td class="mono" title="${esc(o.hash)}">${short(o.hash, 5)}</td>
-        <td>${!relayed ? pill("waiting for the relayer", "wait") : same ? pill(b!.refused ? `refused on Base: ${b!.refused}` : "same hash, applied", b!.refused ? "bad" : "ok") : pill("hash differs", "bad")}</td></tr>`;
+        <td>${pill(st.text, st.kind)}</td></tr>`;
     }));
     el.innerHTML = rows.join("") || `<tr><td colspan="6" class="muted">No orders yet.</td></tr>`;
   } catch {
@@ -141,10 +140,10 @@ $("#btn-check").onclick = () => run(async () => {
 });
 $("#btn-vouch").onclick = () => run(async () => {
   const r = await vouch(owner!, field("#act-token"), field("#act-site"), status);
-  status("Listed on GenLayer. Asking the relayer to carry the order to Base…");
+  status("Listed on GenLayer. Asking attestors 1 and 2 to sign it for Base…");
   await relay().catch(() => null);
   renderOrders(); renderTokens();
-  return `PoolGate listed it (order #${esc(r.out?.seq)}) · ${glTx(r.hash)}`;
+  return `PoolGate listed it (order #${esc(r.out?.seq)}) · ${glTx(r.hash)}. On Base the LIST waits 30 minutes, when any attestor can veto it; then press “Submit and settle” to make it tradable.`;
 });
 $("#btn-recheck").onclick = () => run(async () => {
   const r = await recheck(owner!, field("#act-token"), status);
@@ -158,9 +157,9 @@ $("#btn-pool").onclick = () => run(async () => {
   return `Pool created on Uniswap v4 through the hook · ${baseTx(h)}`;
 });
 $("#btn-relay").onclick = async () => {
-  status("Relaying…");
+  status("Asking the attestors…");
   const r = await relay().catch((e) => ({ error: String(e) }));
-  status(r.error ? `<span class="bad-text">${esc(r.error)}</span>` : r.skipped ? esc(r.skipped) : `${(r.done ?? []).length} order(s) relayed`);
+  status(r.error ? `<span class="bad-text">${esc(r.error)}</span>` : r.skipped ? esc(r.skipped) : (r.done ?? []).length ? (r.done as any[]).map((x) => `order #${x.seq}: ${x.error ? `<span class="bad-text">${esc(x.error)}</span>` : `${esc(x.step)} · ${baseTx(x.tx)}`}`).join("<br>") : "nothing to submit or settle yet");
   renderOrders();
 };
 

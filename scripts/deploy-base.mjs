@@ -1,8 +1,11 @@
-// Deploys the Base Sepolia side: OfficialRegistry, OfficialPoolHook (at a CREATE2 address whose low bits are the
+// Deploys the Base Sepolia side: OfficialRegistry (three attestors, two must sign, LIST and REFRESH wait 30 minutes),
+// OfficialPoolHook (at a CREATE2 address whose low bits are the
 // hook's permission flags, as Uniswap v4 requires), and the demo tokens: LUMEN, which the demo project's website
 // presents, and an impostor with the same name and symbol.
 //
 //   (cd evm && forge build) && node scripts/deploy-base.mjs
+//   node scripts/deploy.mjs contracts/pool_gate.py <OfficialAddress> <registry>   (PoolGate on Studio)
+//   node scripts/deploy-base.mjs --gate <PoolGate address>
 
 import { concat, encodeDeployData, getContractAddress, pad, toHex } from "viem";
 import { artifact, deployments, keys, pub, saveDeployment, wallet, CREATE2_PROXY, POOL_MANAGER, USDC, EXPLORER } from "./base.mjs";
@@ -20,8 +23,18 @@ async function deploy(name, args) {
   return r.contractAddress;
 }
 
-const registry = d.registry ?? (await deploy("OfficialRegistry", [keys.relayer.address, ""]));
-saveDeployment({ registry, relayer: keys.relayer.address });
+const DELAY = 1800n;
+if (process.argv[2] === "--gate") {
+  const { abi } = artifact("OfficialRegistry");
+  const hash = await deployer.writeContract({ address: d.registry, abi, functionName: "setGate", args: [process.argv[3]] });
+  await pub.waitForTransactionReceipt({ hash });
+  console.log("setGate", process.argv[3], hash);
+  saveDeployment({ gate: process.argv[3], gate_tx: hash });
+  process.exit(0);
+}
+const attestors = ["attestor1", "attestor2", "attestor3"].map((n) => keys[n].address);
+const registry = d.registry ?? (await deploy("OfficialRegistry", [attestors, 2, DELAY, ""]));
+saveDeployment({ registry, attestors, threshold: 2, delay_seconds: Number(DELAY), submitter: keys.relayer.address });
 
 if (!d.hook) {
   const { abi, bytecode } = artifact("OfficialPoolHook");

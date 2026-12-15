@@ -19,8 +19,10 @@ address, listed it among others, or the official page dropped it), it records a 
 confirmed again since, a REFRESH order that moves the listing's expiry. A listing expires 30 days after the last
 confirmation it rests on.
 
-Orders are numbered 0, 1, 2, ... A relayer copies them to OfficialRegistry on Base in that order, each once; both
-chains store sha256 of the same text for every order, so anyone can compare them. The hook then lets a pool be created
+Orders are numbered 0, 1, 2, ..., each stored with sha256 of its canonical text. OfficialRegistry on Base accepts an
+order only with signatures from 2 of its 3 attestors, each of which reads the order here and recomputes that hash; a
+DELIST applies at once, a LIST or REFRESH waits 30 minutes, when any one attestor can veto it. Both chains store sha256
+of the same text for every order, so anyone can compare them. The hook then lets a pool be created
 only for a listed, fresh token, and once a token is delisted or stale it stops buying and adding liquidity, while
 selling and removing liquidity stay open.
 
@@ -344,7 +346,7 @@ class PoolGate(gl.Contract):
 
     @gl.public.view
     def list_orders(self, start: int, limit: int) -> str:
-        """Orders from `start` on, oldest first, at most 25 at a time (the relayer's feed)."""
+        """Orders from `start` on, oldest first, at most 25 at a time (what the attestors read and sign)."""
         total = int(self.order_count)
         return json.dumps({"total": total, "orders": [json.loads(self.orders[str(i)]) for i in _window(start, limit, total)]})
 
