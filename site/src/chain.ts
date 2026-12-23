@@ -41,6 +41,21 @@ export async function onBase(token: string): Promise<OnBase> {
            site: l.site, symbol: l.symbol, tradable, canCreate: canCreate || "" };
 }
 
+/**
+ * Why Base's listing of a token is not backed by GenLayer, or "" when it is: the last order OfficialRegistry applied to
+ * the token must be the same number, token and sha256 on PoolGate, and what the registry holds must be what it says.
+ */
+export async function unbacked(token: string, l: OnBase): Promise<string> {
+  if (l.status === "NONE") return "";
+  const [feed, b] = await Promise.all([gateOrders(l.seq), baseOrder(l.seq)]);
+  const o = (feed.orders as any[])[0];
+  if (!o || Number(o.seq) !== l.seq) return `PoolGate has no order #${l.seq}`;
+  if (String(o.hash).toLowerCase() !== b.hash.toLowerCase()) return `PoolGate recorded another order #${l.seq}`;
+  if (String(o.token).toLowerCase() !== token.toLowerCase() || Number(o.expires) !== l.expires || (o.kind === "DELIST") !== (l.status === "DELISTED"))
+    return `the registry's listing is not what order #${l.seq} says`;
+  return "";
+}
+
 export async function nextSeq(): Promise<number> {
   return Number(await base.readContract({ address: REGISTRY, abi: registryAbi, functionName: "nextSeq" }));
 }
@@ -62,7 +77,7 @@ export function standing(genlayerHash: string, b: BaseOrder | null): { kind: "ok
   if (b.hash.toLowerCase() !== genlayerHash.toLowerCase()) return { kind: "bad", text: "Base holds a different hash" };
   if (b.state === "queued") {
     const at = new Date(b.readyAt * 1000).toISOString().slice(11, 16);
-    return { kind: "wait", text: `same hash · queued, can settle after ${at} UTC` };
+    return { kind: "wait", text: `same hash · queued, can settle after ${at} UTC once attestor 3 confirms it` };
   }
   if (b.state === "refused") return { kind: "bad", text: `same hash · refused on Base: ${b.refused}` };
   return { kind: "ok", text: "same hash, applied" };

@@ -1,16 +1,18 @@
 // Carries PoolGate's orders from GenLayer Studio to OfficialRegistry on Base Sepolia:
 //   1. submit: each new order (and each vetoed number again) with signatures from two attestors that each read it from
 //      GenLayer (scripts/attest.mjs). A DELIST applies at once; a LIST or REFRESH is queued for the delay.
-//   2. settle: each queued order whose delay is over, with the fields PoolGate recorded.
+//   2. settle: each queued order whose delay is over, with the fields PoolGate recorded and the confirmation of
+//      attestor 3, which reads GenLayer again before it signs.
 // The submitting key only pays gas: OfficialRegistry checks the signatures and the hashes.
 //
 //   node scripts/relay.mjs
 
 import { deployments, keys, pub, send } from "./base.mjs";
-import { attest, genlayerOrder, KIND, studio, verifiedHash } from "./attest.mjs";
+import { attest, confirm, genlayerOrder, KIND, mismatch, studio } from "./attest.mjs";
 
 const STATE = ["none", "queued", "applied", "refused", "vetoed"];
 const SIGNERS = ["attestor1", "attestor2"];
+const CONFIRMER = "attestor3";
 
 // Only what the scripts need, so the watcher runs without the Foundry build.
 export const registryAbi = [
@@ -20,7 +22,7 @@ export const registryAbi = [
   { type: "function", name: "submit", stateMutability: "nonpayable", inputs: [{ type: "uint64" }, { type: "address" }, { type: "uint8" },
     { type: "uint64" }, { type: "string" }, { type: "string" }, { type: "bytes[]" }], outputs: [{ type: "bytes32" }] },
   { type: "function", name: "settle", stateMutability: "nonpayable", inputs: [{ type: "uint64" }, { type: "address" }, { type: "uint8" },
-    { type: "uint64" }, { type: "string" }, { type: "string" }], outputs: [{ type: "bool" }] },
+    { type: "uint64" }, { type: "string" }, { type: "string" }, { type: "bytes" }], outputs: [{ type: "bool" }] },
   { type: "function", name: "veto", stateMutability: "nonpayable", inputs: [{ type: "uint64" }, { type: "string" }], outputs: [] },
 ];
 const abi = registryAbi;
@@ -60,7 +62,7 @@ export async function submitAll({ quiet = false } = {}) {
   return done;
 }
 
-/** Settles every queued order whose delay is over, with the fields PoolGate recorded. */
+/** Settles every queued order whose delay is over, with the fields PoolGate recorded and attestor 3's confirmation. */
 export async function settleReady({ quiet = false } = {}) {
   const d = deployments();
   const gl = studio();
@@ -71,12 +73,13 @@ export async function settleReady({ quiet = false } = {}) {
     const b = await baseOrder(d, seq);
     if (b.state !== "queued" || b.readyAt > now) continue;
     const o = await genlayerOrder(gl, d.gate, seq);
-    if (!o || verifiedHash(o) !== b.hash.toLowerCase()) {
+    if (mismatch(o, seq, b.hash)) {
       if (!quiet) console.log(`order ${seq} on Base is not the order PoolGate recorded: not settling it`);
       continue;
     }
+    const confirmed = await confirm({ key: keys[CONFIRMER].key, gl, gate: d.gate, registry: d.registry, seq, baseHash: b.hash });
     const r = await send("relayer", { address: d.registry, abi, functionName: "settle",
-      args: [BigInt(seq), o.token, KIND[o.kind], BigInt(o.expires), o.site, o.symbol] });
+      args: [BigInt(seq), o.token, KIND[o.kind], BigInt(o.expires), o.site, o.symbol, confirmed] });
     const after = await baseOrder(d, seq);
     if (!quiet) console.log(`settled order ${seq} ${o.kind} -> ${after.state}${after.refused ? `: ${after.refused}` : ""} (${r.transactionHash})`);
     done.push({ seq, kind: o.kind, token: o.token, base_tx: r.transactionHash, state: after.state, refused: after.refused });

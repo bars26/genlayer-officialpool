@@ -1,0 +1,9 @@
+{
+  "name": "officialpool-attestor3",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "genlayer-js": "2.0.0",
+    "viem": "^2.40.0"
+  }
+}

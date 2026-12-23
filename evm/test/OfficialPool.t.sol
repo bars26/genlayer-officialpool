@@ -67,6 +67,12 @@ contract OfficialPoolTest is Test, Deployers {
         return abi.encodePacked(r, s_, v);
     }
 
+    function _confirm(uint256 key, bytes32 h) internal view returns (bytes memory) {
+        bytes32 d = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", registry.confirmation(h)));
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(key, d);
+        return abi.encodePacked(r, s_, v);
+    }
+
     function _sigs(uint256 k1, uint256 k2, bytes32 h) internal view returns (bytes[] memory s_) {
         s_ = new bytes[](2);
         s_[0] = _sig(k1, h);
@@ -83,7 +89,8 @@ contract OfficialPoolTest is Test, Deployers {
         registry.submit(n, token, kind, expires, "lumen.example.org", symbol, sigs);
         if (kind != OfficialRegistry.Kind.DELIST) {
             vm.warp(block.timestamp + DELAY);
-            registry.settle(n, token, kind, expires, "lumen.example.org", symbol);
+            bytes memory c = _confirm(pk[2], _hash(n, token, kind, expires, symbol));
+            registry.settle(n, token, kind, expires, "lumen.example.org", symbol, c);
         }
         return registry.state(n) == OfficialRegistry.State.Applied;
     }
@@ -169,6 +176,8 @@ contract OfficialPoolTest is Test, Deployers {
         for (uint256 i = 0; i < 3; i++) a[i] = att[i];
         vm.expectRevert(OfficialRegistry.BadConfig.selector);
         new OfficialRegistry(a, 1, DELAY, ""); // one key alone
+        vm.expectRevert(OfficialRegistry.BadConfig.selector);
+        new OfficialRegistry(a, 3, DELAY, ""); // nobody left to confirm
         a[2] = a[1];
         vm.expectRevert(OfficialRegistry.BadConfig.selector);
         new OfficialRegistry(a, 2, DELAY, ""); // the same key twice
@@ -207,8 +216,9 @@ contract OfficialPoolTest is Test, Deployers {
         assertEq(uint8(registry.state(0)), uint8(OfficialRegistry.State.Queued));
         assertFalse(registry.tradable(address(fake)));
         assertEq(hook.canCreate(address(base), address(fake)), "not listed by PoolGate");
+        bytes memory c = _confirm(pk[2], _forged());
         vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.TooEarly.selector, uint64(block.timestamp + DELAY)));
-        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", c);
     }
 
     function test_aForgedListByTwoKeysIsVetoedByTheThird() public {
@@ -217,9 +227,10 @@ contract OfficialPoolTest is Test, Deployers {
         registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
         vm.prank(att[2]); // the watcher: PoolGate has no such order
         registry.veto(0, "PoolGate has no order 0");
+        bytes memory c = _confirm(pk[2], _forged());
         vm.warp(block.timestamp + DELAY);
         vm.expectRevert(OfficialRegistry.NotQueued.selector);
-        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", c);
         assertFalse(registry.tradable(address(fake)));
         PoolKey memory k = _key(address(base), address(fake));
         vm.expectRevert(
@@ -231,24 +242,51 @@ contract OfficialPoolTest is Test, Deployers {
         bytes[] memory real = _sigs(pk[1], pk[2], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "TEST"));
         registry.submit(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "lumen.example.org", "TEST", real);
         vm.warp(block.timestamp + DELAY);
-        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "lumen.example.org", "TEST"));
+        // Attestor 3 helped queue it this time, so attestor 1 confirms.
+        c = _confirm(pk[0], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "TEST"));
+        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp2, "lumen.example.org", "TEST", c));
         assertTrue(registry.tradable(address(lumen)));
     }
 
-    function test_vetoOnlyByAnAttestorInTimeAndNeverForADelist() public {
+    /// Two compromised attestors queue a LIST and the third stays silent: it never becomes tradable.
+    function test_aForgedListCannotSettleWhileTheThirdIsSilent() public {
         uint64 exp = uint64(block.timestamp + 30 * DAY);
-        bytes[] memory sigs = _sigs(pk[0], pk[1], _forged());
-        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
+        bytes32 h = _forged();
+        registry.submit(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", _sigs(pk[0], pk[1], h));
+        vm.warp(block.timestamp + 20 * DAY);
+        bytes memory own = _confirm(pk[1], h);
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.ConfirmerSignedTheQueue.selector, att[1]));
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", own);
+        bytes memory stranger = _confirm(0xBAD, h);
+        vm.expectRevert(abi.encodeWithSelector(OfficialRegistry.UnknownSigner.selector, vm.addr(0xBAD)));
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", stranger);
+        bytes memory queueSig = _sig(pk[2], h); // signs `attestation`, not `confirmation`
+        vm.expectPartialRevert(OfficialRegistry.UnknownSigner.selector);
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", queueSig);
+        vm.expectRevert(OfficialRegistry.BadSignature.selector);
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", "");
+        assertFalse(registry.tradable(address(fake)));
+        assertEq(hook.canCreate(address(base), address(fake)), "not listed by PoolGate");
+        vm.prank(att[2]); // however late, the veto still works and frees the number
+        registry.veto(0, "PoolGate has no order 0");
+        _list(address(lumen));
+        assertTrue(registry.tradable(address(lumen)));
+    }
+
+    function test_vetoOnlyByAnAttestorUntilSettledAndNeverForADelist() public {
+        registry.submit(
+            0, address(lumen), OfficialRegistry.Kind.LIST, uint64(block.timestamp + 30 * DAY), "lumen.example.org", "TEST",
+            _sigs(pk[0], pk[1], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, uint64(block.timestamp + 30 * DAY), "TEST"))
+        );
         vm.expectRevert(OfficialRegistry.NotAttestor.selector);
         registry.veto(0, "no");
-        vm.warp(block.timestamp + DELAY);
         vm.prank(att[2]);
-        vm.expectRevert(OfficialRegistry.TooLate.selector);
-        registry.veto(0, "late");
-        assertTrue(registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST"));
-        bytes[] memory d = _sigs(pk[0], pk[2], _hash(1, address(fake), OfficialRegistry.Kind.DELIST, 0, "TEST"));
-        registry.submit(1, address(fake), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST", d);
-        assertFalse(registry.tradable(address(fake))); // a DELIST applies at once
+        registry.veto(0, "for the test");
+        _list(address(lumen));
+        vm.prank(att[2]);
+        vm.expectRevert(OfficialRegistry.NotQueued.selector);
+        registry.veto(0, "settled already");
+        assertTrue(_order(address(lumen), OfficialRegistry.Kind.DELIST, 0, "TEST")); // applies at once
         vm.prank(att[2]);
         vm.expectRevert(OfficialRegistry.NotQueued.selector);
         registry.veto(1, "nothing to veto");
@@ -259,9 +297,10 @@ contract OfficialPoolTest is Test, Deployers {
         bytes[] memory sigs = _sigs(pk[0], pk[1], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "TEST"));
         registry.submit(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", sigs);
         vm.warp(block.timestamp + DELAY);
+        bytes memory c = _confirm(pk[2], _hash(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "TEST"));
         vm.expectRevert(OfficialRegistry.NotTheQueuedOrder.selector);
-        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST");
-        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST"));
+        registry.settle(0, address(fake), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", c);
+        assertTrue(registry.settle(0, address(lumen), OfficialRegistry.Kind.LIST, exp, "lumen.example.org", "TEST", c));
     }
 
     function test_aListSettledAfterALaterDelistIsRefused() public {
@@ -272,7 +311,8 @@ contract OfficialPoolTest is Test, Deployers {
         bytes[] memory d = _sigs(pk[0], pk[1], _hash(2, address(lumen), OfficialRegistry.Kind.DELIST, 0, "TEST"));
         registry.submit(2, address(lumen), OfficialRegistry.Kind.DELIST, 0, "lumen.example.org", "TEST", d);
         vm.warp(block.timestamp + DELAY);
-        assertFalse(registry.settle(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "lumen.example.org", "TEST"));
+        bytes memory c = _confirm(pk[2], _hash(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "TEST"));
+        assertFalse(registry.settle(1, address(lumen), OfficialRegistry.Kind.REFRESH, exp, "lumen.example.org", "TEST", c));
         assertEq(registry.refused(1), "a later order for this token was applied first");
         assertFalse(registry.tradable(address(lumen)));
     }

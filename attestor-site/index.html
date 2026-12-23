@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OfficialPool attestor 3</title>
+  <body style="font: 16px/1.6 system-ui; max-width: 40rem; margin: 3rem auto; padding: 0 1rem">
+    <h1>OfficialPool attestor 3</h1>
+    <p>The attestor that does not queue orders. <code>/api/confirm?seq=N</code> reads order N from PoolGate on GenLayer and
+    the order queued under that number on Base. If they are the same it signs the confirmation OfficialRegistry needs to
+    settle it. If they differ it vetoes the queued order and signs nothing.</p>
+    <p><a href="https://github.com/bars26/genlayer-officialpool">Source</a></p>
+  </body>
+</html>

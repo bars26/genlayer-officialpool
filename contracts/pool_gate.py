@@ -21,7 +21,8 @@ confirmation it rests on.
 
 Orders are numbered 0, 1, 2, ..., each stored with sha256 of its canonical text. OfficialRegistry on Base accepts an
 order only with signatures from 2 of its 3 attestors, each of which reads the order here and recomputes that hash; a
-DELIST applies at once, a LIST or REFRESH waits 30 minutes, when any one attestor can veto it. Both chains store sha256
+DELIST applies at once, a LIST or REFRESH waits 30 minutes (any one attestor can veto it) and then settles only if an
+attestor that did not queue it has read the order here too and confirmed it. Both chains store sha256
 of the same text for every order, so anyone can compare them. The hook then lets a pool be created
 only for a listed, fresh token, and once a token is delisted or stale it stops buying and adding liquidity, while
 selling and removing liquidity stay open.

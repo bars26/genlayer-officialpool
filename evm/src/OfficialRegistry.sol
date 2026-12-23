@@ -17,15 +17,18 @@ interface ISymbol {
 ///   before signing (scripts/attest.mjs). Anyone may submit a signed order and pay the gas.
 /// - The safe direction is immediate: a DELIST applies as soon as it is accepted.
 /// - The risky direction waits: a LIST or REFRESH (which make or keep a token tradable) is queued for `delay` seconds,
-///   when any single attestor can veto it. An honest attestor that sees a queued hash PoolGate never recorded vetoes it
-///   (scripts/watch.mjs). A vetoed number can be queued again with the order PoolGate recorded. After the delay anyone
-///   settles the order by sending its fields again; they must hash to the queued hash.
+///   and settles only with one more signature, the confirmation of an attestor that did not sign it into the queue and
+///   has read PoolGate too. Nothing becomes tradable because somebody was silent: without a confirmation the order stays
+///   queued. Any single attestor can veto it until it is settled (scripts/watch.mjs); a vetoed number can be queued
+///   again with the order PoolGate recorded. After the delay anyone settles the order by sending its fields again with
+///   the confirmation; they must hash to the queued hash.
 /// - Per token, orders take effect in PoolGate's order: an older order settled after a newer one for the same token is
 ///   refused. An order that does not fit (no contract, on-chain symbol differs, not listed, ...) is recorded as refused.
 ///
-/// What is left to trust: that not every attestor signs a forged LIST or ignores one for `delay` seconds. A vetoing
-/// attestor can delay a listing, never create one. The demo's three attestor keys are held by one person; the contract
-/// enforces the threshold whoever holds them.
+/// What is left to trust: that `threshold` + 1 attestors (all three here) do not sign the same forged LIST. The price is
+/// liveness: an attestor can hold a listing back, by a veto or by silence, never create one; and `threshold` attestors
+/// can stop trading with a forged DELIST, never start it. The demo's three attestor keys are held by one person; the
+/// contract enforces the numbers whoever holds them.
 contract OfficialRegistry {
     enum Kind {
         NONE,
@@ -74,10 +77,12 @@ contract OfficialRegistry {
     mapping(uint64 => bytes32) public orderHash;
     mapping(uint64 => State) public state;
     mapping(uint64 => uint64) public readyAt;
+    mapping(uint64 => uint256) public queuedBy; // bit i: the attestor with attestorIndex i signed it into the queue
     mapping(uint64 => string) public refused; // why an order was not applied
     mapping(uint64 => string) public vetoReason;
 
     event Queued(uint64 indexed seq, address indexed token, Kind kind, bytes32 hash, uint64 readyAt, uint256 signers);
+    event Confirmed(uint64 indexed seq, address indexed by, bytes32 hash);
     event Vetoed(uint64 indexed seq, address indexed by, bytes32 hash, string reason);
     event Applied(
         uint64 indexed seq, address indexed token, Kind kind, uint64 expires, string site, string symbol, bytes32 hash
@@ -95,12 +100,13 @@ contract OfficialRegistry {
     error NotEnoughSignatures(uint256 have, uint256 need);
     error NotQueued();
     error TooEarly(uint64 readyAt);
-    error TooLate();
+    error ConfirmerSignedTheQueue(address signer);
     error NotTheQueuedOrder();
 
     constructor(address[] memory attestors_, uint8 threshold_, uint64 delay_, string memory gate_) {
         uint256 n = attestors_.length;
-        if (n == 0 || n > 16 || threshold_ < 2 || threshold_ > n || 2 * uint256(threshold_) <= n) revert BadConfig();
+        // At least one attestor must be left over to confirm what the others queued.
+        if (n > 16 || threshold_ < 2 || threshold_ >= n || 2 * uint256(threshold_) <= n) revert BadConfig();
         for (uint256 i = 0; i < n; i++) {
             address a = attestors_[i];
             if (a == address(0) || attestorIndex[a] != 0) revert BadConfig();
@@ -129,6 +135,12 @@ contract OfficialRegistry {
         return keccak256(abi.encode("OfficialPool order", block.chainid, address(this), hash));
     }
 
+    /// @notice What another attestor signs to let a queued order settle. Not the same value as `attestation`, so a
+    /// signature that queues an order can never be passed off as its confirmation.
+    function confirmation(bytes32 hash) public view returns (bytes32) {
+        return keccak256(abi.encode("OfficialPool confirmation", block.chainid, address(this), hash));
+    }
+
     /// @notice Accepts PoolGate's order `seq` with `threshold` attestor signatures over its hash: a DELIST applies now,
     /// a LIST or REFRESH is queued for `delay` seconds. `seq` is the next number, or a vetoed one again. Anyone may call.
     function submit(
@@ -153,28 +165,35 @@ contract OfficialRegistry {
         uint64 at = uint64(block.timestamp) + delay;
         state[seq] = State.Queued;
         readyAt[seq] = at;
+        queuedBy[seq] = signers;
         emit Queued(seq, token, kind, h, at, signers);
     }
 
-    /// @notice Any one attestor stops a queued LIST or REFRESH before its delay ends (say why).
+    /// @notice Any one attestor stops a queued LIST or REFRESH, at any time before it is settled (say why).
     function veto(uint64 seq, string calldata reason) external {
         if (attestorIndex[msg.sender] == 0) revert NotAttestor();
         if (state[seq] != State.Queued) revert NotQueued();
-        if (block.timestamp >= readyAt[seq]) revert TooLate();
         state[seq] = State.Vetoed;
         vetoReason[seq] = reason;
         emit Vetoed(seq, msg.sender, orderHash[seq], reason);
     }
 
-    /// @notice After the delay, anyone settles a queued order by sending its fields again.
-    function settle(uint64 seq, address token, Kind kind, uint64 expires, string calldata site, string calldata symbol)
-        external
-        returns (bool applied)
-    {
+    /// @notice After the delay, anyone settles a queued order by sending its fields again with the confirmation of an
+    /// attestor that did not queue it.
+    function settle(
+        uint64 seq,
+        address token,
+        Kind kind,
+        uint64 expires,
+        string calldata site,
+        string calldata symbol,
+        bytes calldata confirmed
+    ) external returns (bool applied) {
         if (state[seq] != State.Queued) revert NotQueued();
         if (block.timestamp < readyAt[seq]) revert TooEarly(readyAt[seq]);
         bytes32 h = sha256(bytes(canonical(seq, token, kind, expires, site, symbol)));
         if (h != orderHash[seq]) revert NotTheQueuedOrder();
+        _checkConfirmation(seq, h, confirmed);
         return _apply(seq, token, kind, expires, site, symbol, h);
     }
 
@@ -237,8 +256,17 @@ contract OfficialRegistry {
         return "unknown kind";
     }
 
+    /// @dev The confirmation must come from an attestor whose signature did not queue the order.
+    function _checkConfirmation(uint64 seq, bytes32 h, bytes calldata confirmed) internal {
+        address confirmer = _recover(_digest(confirmation(h)), confirmed);
+        uint8 idx = attestorIndex[confirmer];
+        if (idx == 0) revert UnknownSigner(confirmer);
+        if (queuedBy[seq] & (1 << idx) != 0) revert ConfirmerSignedTheQueue(confirmer);
+        emit Confirmed(seq, confirmer, h);
+    }
+
     function _verify(bytes32 h, bytes[] calldata signatures) internal view returns (uint256 seen) {
-        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", attestation(h)));
+        bytes32 digest = _digest(attestation(h));
         uint256 count;
         for (uint256 i = 0; i < signatures.length; i++) {
             address signer = _recover(digest, signatures[i]);
@@ -250,6 +278,10 @@ contract OfficialRegistry {
             count++;
         }
         if (count < threshold) revert NotEnoughSignatures(count, threshold);
+    }
+
+    function _digest(bytes32 word) internal pure returns (bytes32) {
+        return keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", word));
     }
 
     function _recover(bytes32 digest, bytes calldata sig) internal pure returns (address signer) {

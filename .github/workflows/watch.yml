@@ -1,12 +1,14 @@
 name: Watcher (attestor 3)
 
-# Attestor 3 of OfficialRegistry: every 10 minutes, compares each LIST or REFRESH queued on Base with the order PoolGate
-# recorded on GenLayer and vetoes any that differs. Its key is the repository secret WATCHER_KEY; nothing else here
-# can sign. Anyone can run the same check: node scripts/watch.mjs --dry
+# Attestor 3 of OfficialRegistry, as a backstop for attestor-site/api/confirm.ts: compares each LIST or REFRESH queued on
+# Base with the order PoolGate recorded on GenLayer, vetoes any that differs, and confirms and settles the ready ones that
+# match. GitHub starts scheduled runs when it has room: in practice this one ran every 3 to 6 hours, whatever the cron
+# line says. Nothing depends on it being on time, because no LIST settles without an attestor's confirmation. Its key is
+# the repository secret WATCHER_KEY. Anyone can run the same check: node scripts/watch.mjs --dry
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "47 * * * *"
   workflow_dispatch:
 
 permissions:

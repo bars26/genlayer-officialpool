@@ -42,6 +42,17 @@ jobs:
       - run: forge test -vv
         working-directory: evm
 
+  attestor:
+    name: Attestor 3 (what it confirms, vetoes and leaves)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npx -y tsx@4 --test attestor-site/test/decide.test.ts
+
   site:
     name: Site Build
     runs-on: ubuntu-latest

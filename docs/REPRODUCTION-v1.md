@@ -11,7 +11,7 @@ Run by `scripts/demo.mjs` with throwaway accounts on two test networks: GenLayer
 - LUMEN: [`0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab`](https://sepolia.basescan.org/address/0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab); the impostor with the same name and symbol: [`0x2148009ac1e3e55c60c0e01ef98810607f1dabaf`](https://sepolia.basescan.org/address/0x2148009ac1e3e55c60c0e01ef98810607f1dabaf).
 - The demo project's site: [lumen-garden-bars26.vercel.app](https://lumen-garden-bars26.vercel.app/token.html).
 
-The run comes from [`demo-run.json`](demo-run.json).
+The run comes from [`demo-run-v1.json`](demo-run-v1.json).
 
 ## OfficialAddress: the Lumen Garden token page presents LUMEN as the site's own
 

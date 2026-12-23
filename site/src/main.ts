@@ -1,6 +1,6 @@
 import "./style.css";
 import { isAddress, type Hex } from "viem";
-import { baseOrder, claimOf, gateListing, gateOrders, gateStats, gateTokens, nextSeq, onBase, standing, tokenMeta } from "./chain";
+import { baseOrder, claimOf, gateListing, gateOrders, gateStats, gateTokens, nextSeq, onBase, standing, tokenMeta, unbacked } from "./chain";
 import { BASESCAN, DEMO_SITE, HOOK, IMPOSTOR, LUMEN, OFFICIAL_ADDRESS, POOL_GATE, REGISTRY, STUDIO_EXPLORER } from "./config";
 import { connect, createPool, readPage, recheck, relay, vouch } from "./wallet";
 
@@ -32,14 +32,22 @@ async function lookup(token: string) {
     return;
   }
   out.innerHTML = `<p class="muted">Reading GenLayer Studio and Base Sepolia…</p>`;
-  const [listing, chain, meta] = await Promise.all([gateListing(token).catch(() => null), onBase(token).catch(() => null), tokenMeta(token)]);
+  const [listing, chain, meta] = await Promise.all([gateListing(token).catch(() => undefined), onBase(token).catch(() => null), tokenMeta(token)]);
   const site = listing?.site || chain?.site || "";
   const claim = site ? await claimOf(site, token).catch(() => null) : null;
 
-  const glStatus = listing?.status ? (listing.status === "LISTED" ? pill("LISTED", "ok") : pill(listing.status, "bad")) : pill("never listed", "wait");
+  // Never call a token official on Base's word alone: the order behind it must be PoolGate's.
+  const forged = chain ? await unbacked(token, chain).catch(() => null) : "";
+  const unread = listing === undefined; // GenLayer did not answer, which is not the same as "not listed"
+  const behind = !unread && chain?.tradable && listing?.status !== "LISTED";
+  const glStatus = listing?.status ? (listing.status === "LISTED" ? pill("LISTED", "ok") : pill(listing.status, "bad")) : pill(unread ? "unreadable" : "never listed", "wait");
   const baseStatus = !chain ? pill("unreadable", "wait")
     : chain.tradable ? pill("tradable", "ok") : chain.status === "NONE" ? pill("not in the registry", "wait") : pill(chain.status === "LISTED" ? "stale: refresh needed" : "DELISTED", "bad");
-  const verdict = !chain ? "" : chain.canCreate
+  const verdict = !chain ? ""
+    : forged ? `<p class="verdict bad">Do not trust this listing: Base holds an order GenLayer did not record (${esc(forged)}).</p>`
+    : forged === null || unread ? `<p class="verdict bad">Could not compare Base's listing with GenLayer just now; treat it as unchecked.</p>`
+    : behind ? `<p class="verdict bad">GenLayer no longer lists this token; Base still lets it trade until the DELIST order reaches it.</p>`
+    : chain.canCreate
     ? `<p class="verdict bad">The hook refuses a new ETH/${esc(meta?.symbol ?? "token")} pool: ${esc(chain.canCreate)}.</p>`
     : `<p class="verdict ok">The hook lets anyone create, fill and trade an ETH/${esc(meta?.symbol ?? "token")} pool.</p>`;
 
@@ -74,6 +82,8 @@ $("#token-form").addEventListener("submit", (e) => {
   e.preventDefault();
   lookup(($("#token-in") as HTMLInputElement).value.trim());
 });
+document.querySelectorAll<HTMLElement>("[data-lumen]").forEach((e) => (e.dataset.token = LUMEN));
+document.querySelectorAll<HTMLElement>("[data-impostor]").forEach((e) => (e.dataset.token = IMPOSTOR));
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-token]")) {
   b.onclick = () => {
     ($("#token-in") as HTMLInputElement).value = b.dataset.token!;
@@ -143,7 +153,7 @@ $("#btn-vouch").onclick = () => run(async () => {
   status("Listed on GenLayer. Asking attestors 1 and 2 to sign it for Base…");
   await relay().catch(() => null);
   renderOrders(); renderTokens();
-  return `PoolGate listed it (order #${esc(r.out?.seq)}) · ${glTx(r.hash)}. On Base the LIST waits 30 minutes, when any attestor can veto it; then press “Submit and settle” to make it tradable.`;
+  return `PoolGate listed it (order #${esc(r.out?.seq)}) · ${glTx(r.hash)}. On Base the LIST waits 30 minutes, then settles only if attestor 3 finds the same order on GenLayer; press “Submit and settle” to make it tradable.`;
 });
 $("#btn-recheck").onclick = () => run(async () => {
   const r = await recheck(owner!, field("#act-token"), status);
@@ -168,8 +178,6 @@ $("#btn-relay").onclick = async () => {
 ($("#act-token") as HTMLInputElement).value = LUMEN;
 ($("#act-site") as HTMLInputElement).value = DEMO_SITE;
 ($("#act-page") as HTMLInputElement).value = `https://${DEMO_SITE}/token.html`;
-document.querySelectorAll<HTMLElement>("[data-lumen]").forEach((e) => (e.dataset.token = LUMEN));
-document.querySelectorAll<HTMLElement>("[data-impostor]").forEach((e) => (e.dataset.token = IMPOSTOR));
 const q = new URLSearchParams(location.search).get("token");
 ($("#token-in") as HTMLInputElement).value = q && isAddress(q) ? q : LUMEN;
 lookup(($("#token-in") as HTMLInputElement).value);

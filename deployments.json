@@ -9,9 +9,14 @@
       "hook": "0x844E450B4f90483F61d98e5c66453DA73b8CA880",
       "gate": "0x2450f71b687a8BE9A3eA58D948dc24a853778EC2",
       "why": "single relayer key (v1)"
+    },
+    {
+      "registry": "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246",
+      "hook": "0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880",
+      "gate": "0x64938A24dd917714e3dC708Bea2C70f831F68771",
+      "why": "fail open: a queued LIST settled without a confirmation (v1.1)"
     }
   ],
-  "registry": "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246",
   "attestors": [
     "0x42f02B1e8ADbAA629B8B334BE65b866455440eeb",
     "0x999f9faC3a9d7229D048Da5eCc8010E19cCDe63F",
@@ -20,8 +25,9 @@
   "threshold": 2,
   "delay_seconds": 1800,
   "submitter": "0x8bAa3162a035f5257Aa74Dba85c81e5613F4d9f7",
-  "hook": "0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880",
-  "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000004ae",
-  "gate": "0x64938A24dd917714e3dC708Bea2C70f831F68771",
-  "gate_tx": "0xd696e83d5ea4321cd56f70d731cb1523921011735fc02d008a35138e102f7ada"
+  "registry": "0xa236a717d8b399949fe1ce58140011609621a664",
+  "hook": "0x98B422FbDB1afFF2E6C9122CA1f05FEB5C4B6880",
+  "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000188d6",
+  "gate": "0xF979D5668cF6EFB15872F7EA43c24E220BCBdaE1",
+  "gate_tx": "0xa79e6639392761e30443dd05563b9fa4c9763b4200ca0986cfe8a923d1835ced"
 }

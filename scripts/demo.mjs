@@ -1,8 +1,9 @@
 // Live demo across both chains. GenLayer Studio: OfficialAddress reads the demo project's pages, PoolGate lists and
 // delists its token. Base Sepolia: two attestors sign each order after reading it from GenLayer and it goes to
-// OfficialRegistry (a LIST waits 30 minutes, when any attestor can veto it; a DELIST applies at once). On the way the
-// forgery the v1 review found (a LIST for an unlisted token with its matching symbol and a future expiry) is tried by
-// one key (refused) and by two compromised attestors (vetoed by the third). Uniswap v4's own PoolManager
+// OfficialRegistry (a LIST waits 30 minutes and settles only with the confirmation of attestor 3; a DELIST applies at
+// once). On the way the forgery the v1 review found (a LIST for an unlisted token with its matching symbol and a future
+// expiry) is tried by one key (refused) and by two compromised attestors while the third stays silent: it cannot be
+// settled after the delay, and a late veto frees its number. Uniswap v4's own PoolManager
 // and test routers create, fill and trade a pool through OfficialPoolHook. Resumable: finished steps are kept in
 // docs/demo-run.json and skipped on the next run.
 //
@@ -16,7 +17,7 @@ import { decodeErrorResult, maxUint256, parseEther } from "viem";
 import { client, fund, log, read, setContract, sleep, write } from "./studio.mjs";
 import { artifact, deployments, keys, pub, send, wallet, EXPLORER, LIQUIDITY_ROUTER, POOL_MANAGER, SWAP_ROUTER } from "./base.mjs";
 import { privateKeyToAccount } from "viem/accounts";
-import { attestationOf, canonicalOf, KIND, sha256hex } from "./attest.mjs";
+import { attestationOf, canonicalOf, confirmationOf, KIND, sha256hex } from "./attest.mjs";
 import { baseOrder, registryAbi, settleAll, submitAll } from "./relay.mjs";
 import { watchOnce } from "./watch.mjs";
 
@@ -192,21 +193,41 @@ await step("Forgery 1: one key alone submits a LIST of the impostor (the v1 revi
 await step("Forgery 2: attestors 1 and 2, compromised, queue that LIST", async () => {
   const f = await forged();
   await act("relayer", "submit forged LIST, attestors 1 + 2", { address: d.registry, abi: A.registry, functionName: "submit", args: await f.args(["attestor1", "attestor2"]) });
-  run.forged = { seq: f.o.seq, hash: f.hash };
+  run.forged = { seq: f.o.seq, hash: f.hash, o: f.o };
   const b = await baseOrder(d, f.o.seq);
   return `order ${f.o.seq} ${b.state}, ready ${new Date(b.readyAt * 1000).toISOString()}; tradable: ${await pub.readContract({ address: d.registry, abi: A.registry, functionName: "tradable", args: [IMPOSTOR] })}`;
 });
 
-await step("The watcher (attestor 3) compares with GenLayer and vetoes it; the hook still refuses the impostor", async () => {
+await step("After the delay attestor 3 confirms order 0 (LIST LUMEN) and it is settled: same hash on both chains", async () => settle());
+
+await step("Attestor 3 has said nothing about the forged LIST: after the delay it still cannot be settled", async () => {
+  const { seq, o, hash } = run.forged;
+  const b = await baseOrder(d, seq);
+  if (b.state !== "queued") throw new Error(`the forged LIST is ${b.state}`);
+  for (;;) {
+    const left = b.readyAt - Number((await pub.getBlock()).timestamp);
+    if (left < 0) break;
+    await sleep((left + 2) * 1000);
+  }
+  const fields = [BigInt(seq), o.token, KIND.LIST, BigInt(o.expires), o.site, o.symbol];
+  const own = await privateKeyToAccount(keys.attestor1.key).signMessage({ message: { raw: confirmationOf(d.registry, hash) } });
+  const settleForged = (what, confirmed) =>
+    act("relayer", what, { address: d.registry, abi: A.registry, functionName: "settle", args: [...fields, confirmed] }, { expectRevert: true });
+  const none = await settleForged("settle forged LIST, no confirmation", "0x");
+  const self = await settleForged("settle forged LIST, confirmed by attestor 1, which queued it", own);
+  const tradable = await pub.readContract({ address: d.registry, abi: A.registry, functionName: "tradable", args: [IMPOSTOR] });
+  if (tradable) throw new Error("the impostor is tradable");
+  const pool = await initialize(IMPOSTOR, { expectRevert: true });
+  return `${none.reverted}; ${self.reverted}; impostor tradable: ${tradable}; its pool: ${pool.reverted}`;
+});
+
+await step("Attestor 3 comes back, compares with GenLayer, and vetoes the forged LIST, long after its delay", async () => {
   const rows = await watchOnce({ who: "attestor3" });
   for (const r of rows) base.push({ what: `veto(${r.seq}) by attestor 3: ${r.reason}`, tx: r.veto_tx, ok: true });
   const b = await baseOrder(d, run.forged.seq);
   if (b.state !== "vetoed") throw new Error("the forged LIST was not vetoed");
-  const r = await initialize(IMPOSTOR, { expectRevert: true });
-  return `order ${run.forged.seq}: vetoed (${b.vetoReason}); impostor pool: ${r.reverted}`;
+  return `order ${run.forged.seq}: vetoed (${b.vetoReason})`;
 });
-
-await step("After the delay order 0 (LIST LUMEN) is settled: same hash on both chains", async () => settle());
 
 await step("Base: the ETH/LUMEN pool is created and filled through the hook", async () => {
   await act("deployer", "send 1,000 LUMEN to the trader", { address: LUMEN, abi: A.token, functionName: "transfer", args: [keys.trader.address, parseEther("1000")] });

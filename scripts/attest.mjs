@@ -4,7 +4,7 @@
 //   node scripts/attest.mjs <seq> <attestor key name>     prints the signature
 //
 // OfficialRegistry accepts an order only with signatures from 2 of its 3 attestors; a LIST or REFRESH then waits out a
-// delay during which any one attestor can veto it (scripts/watch.mjs).
+// delay and settles only with the confirmation of one that did not queue it (scripts/watch.mjs, attestor-site/).
 
 import { createHash } from "crypto";
 import { createClient } from "genlayer-js";
@@ -26,6 +26,13 @@ export const attestationOf = (registry, hash, chainId = CHAIN_ID) =>
     ["OfficialPool order", BigInt(chainId), registry, hash],
   ));
 
+/** OfficialRegistry.confirmation(hash): what an attestor that did not queue the order signs to let it settle. */
+export const confirmationOf = (registry, hash, chainId = CHAIN_ID) =>
+  keccak256(encodeAbiParameters(
+    [{ type: "string" }, { type: "uint256" }, { type: "address" }, { type: "bytes32" }],
+    ["OfficialPool confirmation", BigInt(chainId), registry, hash],
+  ));
+
 export const studio = () => createClient({ chain: studionet, endpoint: "https://studio.genlayer.com/api" });
 
 /** Studio answers "busy" now and then: retry reads a few times. */
@@ -41,8 +48,10 @@ export async function studioRead(gl, req) {
 }
 
 /** PoolGate's order `seq` as GenLayer stores it, or null. */
-export async function genlayerOrder(gl, gate, seq) {
-  const feed = JSON.parse(await studioRead(gl, { address: gate, functionName: "list_orders", args: [seq, 1] }));
+export async function genlayerOrder(gl, gate, seq, { final = false } = {}) {
+  // `final`: the finalized state, past any appeal.
+  const feed = JSON.parse(await studioRead(gl, { address: gate, functionName: "list_orders", args: [seq, 1],
+    transactionHashVariant: final ? "latest-final" : "latest-nonfinal" }));
   const o = feed.orders[0];
   return o && Number(o.seq) === Number(seq) ? o : null;
 }
@@ -61,6 +70,21 @@ export async function attest({ key, gl = studio(), gate, registry, seq }) {
   const hash = verifiedHash(o);
   const signature = await privateKeyToAccount(key).signMessage({ message: { raw: attestationOf(registry, hash) } });
   return { order: o, hash, signature };
+}
+
+/** Why the order queued on Base as `baseHash` is not PoolGate's order `seq`, or "" when it is. */
+export function mismatch(o, seq, baseHash) {
+  if (!o) return `PoolGate has no order ${seq}`;
+  if (sha256hex(canonicalOf(o)) !== String(o.hash).toLowerCase()) return `PoolGate's order ${seq} does not hash to its stored hash`;
+  if (String(o.hash).toLowerCase() !== String(baseHash).toLowerCase()) return `PoolGate recorded ${o.hash} for order ${seq}`;
+  return "";
+}
+
+/** Signs the confirmation of the order queued on Base as `baseHash`, only if PoolGate recorded exactly that order. */
+export async function confirm({ key, gl = studio(), gate, registry, seq, baseHash }) {
+  const why = mismatch(await genlayerOrder(gl, gate, seq, { final: true }), seq, baseHash);
+  if (why) throw new Error(`not confirming: ${why}`);
+  return privateKeyToAccount(key).signMessage({ message: { raw: confirmationOf(registry, baseHash) } });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

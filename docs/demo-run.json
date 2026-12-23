@@ -10,9 +10,14 @@
         "hook": "0x844E450B4f90483F61d98e5c66453DA73b8CA880",
         "gate": "0x2450f71b687a8BE9A3eA58D948dc24a853778EC2",
         "why": "single relayer key (v1)"
+      },
+      {
+        "registry": "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246",
+        "hook": "0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880",
+        "gate": "0x64938A24dd917714e3dC708Bea2C70f831F68771",
+        "why": "fail open: a queued LIST settled without a confirmation (v1.1)"
       }
     ],
-    "registry": "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246",
     "attestors": [
       "0x42f02B1e8ADbAA629B8B334BE65b866455440eeb",
       "0x999f9faC3a9d7229D048Da5eCc8010E19cCDe63F",
@@ -21,23 +26,24 @@
     "threshold": 2,
     "delay_seconds": 1800,
     "submitter": "0x8bAa3162a035f5257Aa74Dba85c81e5613F4d9f7",
-    "hook": "0xA44c7C29a7b115d738eA2eAd5C89b1Bd37cbA880",
-    "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000004ae",
-    "gate": "0x64938A24dd917714e3dC708Bea2C70f831F68771",
-    "gate_tx": "0xd696e83d5ea4321cd56f70d731cb1523921011735fc02d008a35138e102f7ada"
+    "registry": "0xa236a717d8b399949fe1ce58140011609621a664",
+    "hook": "0x98B422FbDB1afFF2E6C9122CA1f05FEB5C4B6880",
+    "hook_salt": "0x00000000000000000000000000000000000000000000000000000000000188d6",
+    "gate": "0xF979D5668cF6EFB15872F7EA43c24E220BCBdaE1",
+    "gate_tx": "0xa79e6639392761e30443dd05563b9fa4c9763b4200ca0986cfe8a923d1835ced"
   },
   "site": "lumen-garden-bars26.vercel.app",
   "steps": [
     {
       "name": "OfficialAddress: the Lumen Garden token page presents LUMEN as the site's own",
-      "at": "2026-12-15T12:19:12.433Z",
+      "at": "2026-12-23T03:58:21.527Z",
       "note": "OFFICIAL (last reading: OFFICIAL, the site presents the address as its own)",
       "genlayer": [
         {
           "who": "scout",
           "call": "check(\"lumen-garden-bars26.vercel.app\", \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"https://lumen-garden-bars26.vercel.app/token.html\")",
           "value": "0",
-          "hash": "0x6e80af0ce57dc42775fba259d3fd199d61a0db5036f04a7593d8bbd5c4bc0618",
+          "hash": "0xb2af0481e85bd5801b100e672a8604111e7f04b9e3cace830958deb657a3b442",
           "status": "ACCEPTED",
           "exec": "SUCCESS",
           "returned": "{\"site\": \"lumen-garden-bars26.vercel.app\", \"address\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"outcome\": \"OFFICIAL\", \"reason\": \"the site presents the address as its own\", \"role\": \"OFFICIAL\", \"status\": \"OFFICIAL\", \"change\": \"confirmed\"}"
@@ -47,14 +53,14 @@
     },
     {
       "name": "PoolGate: the impostor (same name and symbol) has no claim, so it cannot be listed",
-      "at": "2026-12-15T12:19:20.586Z",
+      "at": "2026-12-23T03:58:41.815Z",
       "note": "OfficialAddress has no record of 0x2148009ac1e3e55c60c0e01ef98810607f1dabaf on lumen-garden-bars26.vercel.app: check a page of the site there first",
       "genlayer": [
         {
           "who": "scout",
           "call": "vouch(\"0x2148009ac1e3e55c60c0e01ef98810607f1dabaf\", \"lumen-garden-bars26.vercel.app\")",
           "value": "0",
-          "hash": "0xbeeeb0470c8c6ba9a57d81db1bf86dec59324f41d7959bb12d8b290402167c28",
+          "hash": "0x99e8ce04788c5bc4603d780e6b930c981e2a525853f5e1e5cfdc354e53459418",
           "status": "ACCEPTED",
           "exec": "ERROR",
           "refused": "OfficialAddress has no record of 0x2148009ac1e3e55c60c0e01ef98810607f1dabaf on lumen-garden-bars26.vercel.app: check a page of the site there first"
@@ -64,14 +70,14 @@
     },
     {
       "name": "Base: a pool for the impostor is refused by the hook",
-      "at": "2026-12-15T12:19:21.564Z",
+      "at": "2026-12-23T03:58:43.206Z",
       "note": "canCreate: not listed by PoolGate; initialize reverted with NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook",
       "genlayer": [],
       "base": [
         {
           "what": "initialize ETH/impostor LUMEN pool",
           "who": "trader",
-          "tx": "0x2ac417cc7e2f7f784e4f6abeea39094293ba0678b20ae38d71e8d96e57f953a3",
+          "tx": "0x7e5a27517e6008f532c1012ef83e82185544a56fd3280910b9be5e55872a77ca",
           "ok": false,
           "reverted": "NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook"
         }
@@ -79,9 +85,9 @@
     },
     {
       "name": "PoolGate: validators read LUMEN from Base and the site's passage, and list it",
-      "at": "2026-12-15T12:19:36.954Z",
+      "at": "2026-12-23T03:59:00.313Z",
       "note": {
-        "order": "{\"seq\": 0, \"kind\": \"LIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1799929138, \"hash\": \"0x97159fd26be36d7be01956cb900dbee42f1a34e5fdf53b4964318065c3e86e62\", \"at\": \"2026-12-15T12:19:22\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app presents 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab as its LUMEN token\", \"confirmed_at\": \"2026-12-15T12:18:58\"}",
+        "order": "{\"seq\": 0, \"kind\": \"LIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1800590280, \"hash\": \"0xc37fb942a8c5424007352c90ccc827035eccdc12f22acdac29be9bce571f73be\", \"at\": \"2026-12-23T03:58:44\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app presents 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab as its LUMEN token\", \"confirmed_at\": \"2026-12-23T03:58:00\"}",
         "listing": {
           "token": "0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab",
           "site": "lumen-garden-bars26.vercel.app",
@@ -89,11 +95,11 @@
           "symbol": "LUMEN",
           "decimals": 18,
           "status": "LISTED",
-          "confirmed_at": "2026-12-15T12:18:58",
-          "expires": 1799929138,
+          "confirmed_at": "2026-12-23T03:58:00",
+          "expires": 1800590280,
           "official_page": "https://lumen-garden-bars26.vercel.app/token.html",
           "evidence": "3caa0a15f25c2ba7d85116177f450622fa68dba8a1be26a58a010be04052ca22",
-          "listed_at": "2026-12-15T12:19:22",
+          "listed_at": "2026-12-23T03:58:44",
           "last_seq": 0,
           "n_orders": 1,
           "index": 0
@@ -104,17 +110,17 @@
           "who": "scout",
           "call": "vouch(\"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"lumen-garden-bars26.vercel.app\")",
           "value": "0",
-          "hash": "0xf8fbc8b4194a52a2bfd4e2c61ae37b2fc37f927f6df141778089f581bce6a5cb",
+          "hash": "0x6c1636c04e36d3565c09b53ba01f0f190c068dcc87caf2738d6b0c01f0cbc473",
           "status": "ACCEPTED",
           "exec": "SUCCESS",
-          "returned": "{\"seq\": 0, \"kind\": \"LIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1799929138, \"hash\": \"0x97159fd26be36d7be01956cb900dbee42f1a34e5fdf53b4964318065c3e86e62\", \"at\": \"2026-12-15T12:19:22\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app presents 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab as its LUMEN token\", \"confirmed_at\": \"2026-12-15T12:18:58\"}"
+          "returned": "{\"seq\": 0, \"kind\": \"LIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1800590280, \"hash\": \"0xc37fb942a8c5424007352c90ccc827035eccdc12f22acdac29be9bce571f73be\", \"at\": \"2026-12-23T03:58:44\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app presents 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab as its LUMEN token\", \"confirmed_at\": \"2026-12-23T03:58:00\"}"
         }
       ],
       "base": []
     },
     {
       "name": "Base: attestors 1 and 2 read order 0 (LIST) on GenLayer, sign it, and queue it for 30 minutes",
-      "at": "2026-12-15T12:19:40.424Z",
+      "at": "2026-12-23T03:59:04.730Z",
       "note": [
         {
           "seq": 0,
@@ -127,23 +133,23 @@
       "base": [
         {
           "what": "submit(0, LIST) signed by attestors 1 + 2 -> queued",
-          "tx": "0x179d5319adf444bd77d6337c963ead0488db9836cd6a396e8d5a1af2bdbf86ed",
+          "tx": "0x159ed1104518934bfda318e4682f62de35a25d091e4c639f980721cfe9f97e22",
           "ok": true,
           "same": true,
-          "ready_at": "2026-12-15T12:49:39.000Z"
+          "ready_at": "2026-12-23T04:29:04.000Z"
         }
       ]
     },
     {
       "name": "Forgery 1: one key alone submits a LIST of the impostor (the v1 review's case)",
-      "at": "2026-12-15T12:19:41.861Z",
+      "at": "2026-12-23T03:59:06.040Z",
       "note": "NotEnoughSignatures(1, 2); the impostor stays unlisted",
       "genlayer": [],
       "base": [
         {
           "what": "submit forged LIST, one signature",
           "who": "relayer",
-          "tx": "0xec57c9900e5dd78fc310a4e07e55574edd370587ba7798dc8ab6e6595744c56f",
+          "tx": "0x2fa6a1f8f17af8bee5338d41b4d5c7a0cc1463eb3a22bcddf2bfb11779533c95",
           "ok": false,
           "reverted": "NotEnoughSignatures(1, 2)"
         }
@@ -151,41 +157,21 @@
     },
     {
       "name": "Forgery 2: attestors 1 and 2, compromised, queue that LIST",
-      "at": "2026-12-15T12:19:43.209Z",
-      "note": "order 1 queued, ready 2026-12-15T12:49:43.000Z; tradable: false",
+      "at": "2026-12-23T03:59:07.775Z",
+      "note": "order 1 queued, ready 2026-12-23T04:29:07.000Z; tradable: false",
       "genlayer": [],
       "base": [
         {
           "what": "submit forged LIST, attestors 1 + 2",
           "who": "relayer",
-          "tx": "0x7f02db8b3e4f195583958829e0e06d828027b6f85d0dac8261f10f4495a0aa82",
+          "tx": "0x9219ff924938ec4fcf1724a311ee9ccf1c9f5cc3b1ba432fe0075a17576d8880",
           "ok": true
         }
       ]
     },
     {
-      "name": "The watcher (attestor 3) compares with GenLayer and vetoes it; the hook still refuses the impostor",
-      "at": "2026-12-15T12:19:46.981Z",
-      "note": "order 1: vetoed (PoolGate has no order 1); impostor pool: NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook",
-      "genlayer": [],
-      "base": [
-        {
-          "what": "veto(1) by attestor 3: PoolGate has no order 1",
-          "tx": "0x38c1c222ef9032dd563d33411bf88ac1925ea70da3ecb41a80da3931f31b8203",
-          "ok": true
-        },
-        {
-          "what": "initialize ETH/impostor LUMEN pool",
-          "who": "trader",
-          "tx": "0x418de9d8d34010600969abdc93f0553ceb6f30c56e1f2e1796698837d7233a47",
-          "ok": false,
-          "reverted": "NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook"
-        }
-      ]
-    },
-    {
-      "name": "After the delay order 0 (LIST LUMEN) is settled: same hash on both chains",
-      "at": "2026-12-15T12:49:47.811Z",
+      "name": "After the delay attestor 3 confirms order 0 (LIST LUMEN) and it is settled: same hash on both chains",
+      "at": "2026-12-23T04:29:17.832Z",
       "note": [
         {
           "seq": 0,
@@ -197,79 +183,121 @@
       "base": [
         {
           "what": "settle(0, LIST) -> applied",
-          "tx": "0x60e126b785a90f98d554a3dc780edfb9d3e172d69b93782635ce4e1d1e2723cc",
+          "tx": "0x3159fae44cc45355757f754f12ebf01b22e453a4a1d8d1f2c5dee83eb41a402e",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Attestor 3 has said nothing about the forged LIST: after the delay it still cannot be settled",
+      "at": "2026-12-23T04:29:21.177Z",
+      "note": "BadSignature(); ConfirmerSignedTheQueue(0x42f02B1e8ADbAA629B8B334BE65b866455440eeb); impostor tradable: false; its pool: NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook",
+      "genlayer": [],
+      "base": [
+        {
+          "what": "settle forged LIST, no confirmation",
+          "who": "relayer",
+          "tx": "0x5e8eb7c7202f9120da66072ec4d3c77f1e910a68d325d670984b96e4769d5405",
+          "ok": false,
+          "reverted": "BadSignature()"
+        },
+        {
+          "what": "settle forged LIST, confirmed by attestor 1, which queued it",
+          "who": "relayer",
+          "tx": "0xefd0f42bf020d5156b2d6296dc632e3d14077a92ac79201beb37d6bc7b4d4169",
+          "ok": false,
+          "reverted": "ConfirmerSignedTheQueue(0x42f02B1e8ADbAA629B8B334BE65b866455440eeb)"
+        },
+        {
+          "what": "initialize ETH/impostor LUMEN pool",
+          "who": "trader",
+          "tx": "0x52370429becdb661fa9d14da45fe60c6cdcc56388a326be153624c4f40c31b30",
+          "ok": false,
+          "reverted": "NotListed(0x2148009AC1E3E55C60c0e01EF98810607F1dAbaF) from the hook"
+        }
+      ]
+    },
+    {
+      "name": "Attestor 3 comes back, compares with GenLayer, and vetoes the forged LIST, long after its delay",
+      "at": "2026-12-23T04:29:23.618Z",
+      "note": "order 1: vetoed (PoolGate has no order 1)",
+      "genlayer": [],
+      "base": [
+        {
+          "what": "veto(1) by attestor 3: PoolGate has no order 1",
+          "tx": "0xced1bcf36ad5ccbfd17eab2f0c891f2d314676c1ee7357eb10281e7088fbee80",
           "ok": true
         }
       ]
     },
     {
       "name": "Base: the ETH/LUMEN pool is created and filled through the hook",
-      "at": "2026-12-15T12:49:53.076Z",
+      "at": "2026-12-23T04:29:29.430Z",
       "note": "canCreate: allowed",
       "genlayer": [],
       "base": [
         {
           "what": "send 1,000 LUMEN to the trader",
           "who": "deployer",
-          "tx": "0x9779d4e2301f14bd8b93b68f17b3e7bf9bae90a91a8070eb5b47106025b28c51",
+          "tx": "0xedb1e2513e2e72022f89b6142ff3499672e382740edd1b6d116b49ca658dbbe0",
           "ok": true
         },
         {
           "what": "approve liquidity router",
           "who": "trader",
-          "tx": "0x280003d0915e28d92348bf658095449f010df6fe8991942263744356fcbdb307",
+          "tx": "0xbde4af4938b4af654250d082fdae9ff4afd442eed9e53143c9ee54e1a942d55c",
           "ok": true
         },
         {
           "what": "approve swap router",
           "who": "trader",
-          "tx": "0xcacb0c9c3cee737f9b8e9b4e477a648638f7fdf034fb7b0ea419fbf4e0bad0ef",
+          "tx": "0x9d3eb96509791696fd5af964edad0df0082298b366d397e86317b698450f76c6",
           "ok": true
         },
         {
           "what": "initialize ETH/LUMEN pool",
           "who": "trader",
-          "tx": "0x55150c7ed3a273811b94ac300220414f873fcdc19765600db7edcf7a53700ca6",
+          "tx": "0x67f41e145b76623ab1866ff247548acee9a1c6daf2d30d83579c39454195c1c6",
           "ok": true
         },
         {
           "what": "add liquidity",
           "who": "trader",
-          "tx": "0xe272b577c775b5013962d24ca4fa6f95913cf61bf090480a1861205f4e89090a",
+          "tx": "0x4c2f0363230ffa3d3df3efe7d29b71a38fb4f69cdd22f7ffe4ba093e2cd3b18d",
           "ok": true
         }
       ]
     },
     {
       "name": "Base: buying LUMEN works while it is listed",
-      "at": "2026-12-15T12:49:54.928Z",
+      "at": "2026-12-23T04:29:31.648Z",
       "note": "bought and sold",
       "genlayer": [],
       "base": [
         {
           "what": "buy LUMEN for 0.00002 ETH",
           "who": "trader",
-          "tx": "0xce82dec08c95d588456bd0773d566786b7f43a6f4644f1e91dfda8a83ecf40e6",
+          "tx": "0x91e95cc92a51dd58c1e340babf5bd28b3249bdc45971bd01b0487d41703d81b4",
           "ok": true
         },
         {
           "what": "sell 0.1 LUMEN",
           "who": "trader",
-          "tx": "0xa7a8ce40686d91eabb3c3c3c92fa07c31e09b5b287ddf9d15c58b4d8298491d4",
+          "tx": "0xa3059c71b0828aba70fa0013e91f82b9e601c31bb546cdbd9fa3b9372bafbfc8",
           "ok": true
         }
       ]
     },
     {
       "name": "OfficialAddress: the site's security notice warns about LUMEN, which ends the claim",
-      "at": "2026-12-15T12:50:17.935Z",
+      "at": "2026-12-23T04:29:53.292Z",
       "note": "NOT_OFFICIAL (last reading: WARNING, the site warns about this address)",
       "genlayer": [
         {
           "who": "scout",
           "call": "check(\"lumen-garden-bars26.vercel.app\", \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"https://lumen-garden-bars26.vercel.app/notice.html\")",
           "value": "0",
-          "hash": "0x09fc0b5d6d86ad332306fc7b7c6e397bf88776cce8006434e5de8ec94b701258",
+          "hash": "0xa38a11a087c8651e524dc0324063c54384ccfd262cd37d043d0164b80f029547",
           "status": "ACCEPTED",
           "exec": "SUCCESS",
           "returned": "{\"site\": \"lumen-garden-bars26.vercel.app\", \"address\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"outcome\": \"NOT_OFFICIAL\", \"reason\": \"the site warns about this address\", \"role\": \"WARNING\", \"status\": \"NOT_OFFICIAL\", \"change\": \"OFFICIAL -> NOT_OFFICIAL: the site warns about this address\"}"
@@ -279,24 +307,24 @@
     },
     {
       "name": "PoolGate: recheck delists LUMEN (plain code over OfficialAddress's record)",
-      "at": "2026-12-15T12:50:25.922Z",
-      "note": "{\"seq\": 1, \"kind\": \"DELIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1799929138, \"hash\": \"0x26984d3762611cf2898020ba51f6a0a77570aaa1dbb964e2aa02f2d32fe2f6c6\", \"at\": \"2026-12-15T12:50:19\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app's claim ended: the site warns about this address\", \"confirmed_at\": \"2026-12-15T12:18:58\"}",
+      "at": "2026-12-23T04:30:01.505Z",
+      "note": "{\"seq\": 1, \"kind\": \"DELIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1800590280, \"hash\": \"0xa35420df1ddb24c4e6a2e58b0f716b9b8dfc8d2dd323903ece5efb5884c752a5\", \"at\": \"2026-12-23T04:29:54\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app's claim ended: the site warns about this address\", \"confirmed_at\": \"2026-12-23T03:58:00\"}",
       "genlayer": [
         {
           "who": "scout",
           "call": "recheck(\"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\")",
           "value": "0",
-          "hash": "0xe089e91592e6dccdecce549310dc9ed2681c50dba532faf6c61fa5ca81029667",
+          "hash": "0xbf47462a101da1d965525176efa3fb83fa929a78fb844b2c479e819f94b32289",
           "status": "ACCEPTED",
           "exec": "SUCCESS",
-          "returned": "{\"seq\": 1, \"kind\": \"DELIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1799929138, \"hash\": \"0x26984d3762611cf2898020ba51f6a0a77570aaa1dbb964e2aa02f2d32fe2f6c6\", \"at\": \"2026-12-15T12:50:19\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app's claim ended: the site warns about this address\", \"confirmed_at\": \"2026-12-15T12:18:58\"}"
+          "returned": "{\"seq\": 1, \"kind\": \"DELIST\", \"token\": \"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"site\": \"lumen-garden-bars26.vercel.app\", \"symbol\": \"LUMEN\", \"expires\": 1800590280, \"hash\": \"0xa35420df1ddb24c4e6a2e58b0f716b9b8dfc8d2dd323903ece5efb5884c752a5\", \"at\": \"2026-12-23T04:29:54\", \"by\": \"0x934D4fD86fb7c757da9CBa53ce72A1545757b9BB\", \"reason\": \"lumen-garden-bars26.vercel.app's claim ended: the site warns about this address\", \"confirmed_at\": \"2026-12-23T03:58:00\"}"
         }
       ],
       "base": []
     },
     {
       "name": "Base: order 1 (DELIST), signed by attestors 1 and 2, applies at once (in the vetoed number)",
-      "at": "2026-12-15T12:50:30.169Z",
+      "at": "2026-12-23T04:30:05.677Z",
       "note": [
         {
           "seq": 1,
@@ -309,7 +337,7 @@
       "base": [
         {
           "what": "submit(1, DELIST) signed by attestors 1 + 2 -> applied",
-          "tx": "0x1b62067ee97d3894ed989e5dd9dd1e4573fa402508c32ef40311938e8b7ec796",
+          "tx": "0x6e82f9972e76b3904828573db2be111a225ad7640a09b694a4207de27983ca93",
           "ok": true,
           "same": true
         }
@@ -317,48 +345,48 @@
     },
     {
       "name": "Base: buying LUMEN and adding liquidity are now refused; selling and leaving stay open",
-      "at": "2026-12-15T12:50:34.151Z",
+      "at": "2026-12-23T04:30:09.909Z",
       "note": "canCreate: delisted or stale",
       "genlayer": [],
       "base": [
         {
           "what": "buy LUMEN for 0.00002 ETH",
           "who": "trader",
-          "tx": "0x8b2b269b5b94eb27a2592d97574ffea622c480e655efd5200c55bd8e5a3993a4",
+          "tx": "0xeaeafe5f37e40a61d2063de534b12284a6086bbf4359ac5c3cf81862cc0c1020",
           "ok": false,
           "reverted": "BuyClosed(0x7B675d2d79f27FeCad22B95e15e3bc67eD9992aB) from the hook"
         },
         {
           "what": "add liquidity",
           "who": "trader",
-          "tx": "0x7ccefa92821386bbf0b358bedd7322a17f01419c0b55883da92a2d6ecdaade87",
+          "tx": "0x055382fed204171d4b3d76f972ff22ff2d808a654c68d54cf4ea70b438ae1c36",
           "ok": false,
           "reverted": "NotTradable(0x7B675d2d79f27FeCad22B95e15e3bc67eD9992aB) from the hook"
         },
         {
           "what": "sell 0.1 LUMEN",
           "who": "trader",
-          "tx": "0x17b799c244ed9b3ee822c478bc2e48f37032b09907034188c8f91215574874f0",
+          "tx": "0xcc12884ab2edac08d05cfd8f01c8bc944da8378bece7ae901f25c6c370cf6e28",
           "ok": true
         },
         {
           "what": "remove liquidity",
           "who": "trader",
-          "tx": "0xed3f5c0f574352edb87436c4468382d370aee73705042fe769c64e4b779df316",
+          "tx": "0x72bc4238bcd11909fbe42eec431aa1ddf633c9b21d88d5289cfff776820fb7bc",
           "ok": true
         }
       ]
     },
     {
       "name": "PoolGate: a fresh vouch is refused while the site's claim stays ended",
-      "at": "2026-12-15T12:50:43.610Z",
+      "at": "2026-12-23T04:30:17.731Z",
       "note": "lumen-garden-bars26.vercel.app's claim on 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab is NOT_OFFICIAL in OfficialAddress (the site warns about this address)",
       "genlayer": [
         {
           "who": "scout",
           "call": "vouch(\"0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab\", \"lumen-garden-bars26.vercel.app\")",
           "value": "0",
-          "hash": "0x4773b15cc227da4c05d264f3b9947a58359aa95ff8788962d51e63f6bc799a66",
+          "hash": "0x05928d1ac89a8bfb278ac9105bac8dec49f58aab6ee3e354ec89f1f5c026856c",
           "status": "ACCEPTED",
           "exec": "ERROR",
           "refused": "lumen-garden-bars26.vercel.app's claim on 0x7b675d2d79f27fecad22b95e15e3bc67ed9992ab is NOT_OFFICIAL in OfficialAddress (the site warns about this address)"
@@ -368,20 +396,20 @@
     },
     {
       "name": "both chains: every order hashes the same text",
-      "at": "2026-12-15T12:50:44.530Z",
+      "at": "2026-12-23T04:30:18.418Z",
       "note": [
         {
           "seq": 0,
           "kind": "LIST",
-          "genlayer": "0x97159fd26be36d7be01956cb900dbee42f1a34e5fdf53b4964318065c3e86e62",
-          "base": "0x97159fd26be36d7be01956cb900dbee42f1a34e5fdf53b4964318065c3e86e62",
+          "genlayer": "0xc37fb942a8c5424007352c90ccc827035eccdc12f22acdac29be9bce571f73be",
+          "base": "0xc37fb942a8c5424007352c90ccc827035eccdc12f22acdac29be9bce571f73be",
           "same": true
         },
         {
           "seq": 1,
           "kind": "DELIST",
-          "genlayer": "0x26984d3762611cf2898020ba51f6a0a77570aaa1dbb964e2aa02f2d32fe2f6c6",
-          "base": "0x26984d3762611cf2898020ba51f6a0a77570aaa1dbb964e2aa02f2d32fe2f6c6",
+          "genlayer": "0xa35420df1ddb24c4e6a2e58b0f716b9b8dfc8d2dd323903ece5efb5884c752a5",
+          "base": "0xa35420df1ddb24c4e6a2e58b0f716b9b8dfc8d2dd323903ece5efb5884c752a5",
           "same": true
         }
       ],
@@ -391,7 +419,15 @@
   ],
   "forged": {
     "seq": 1,
-    "hash": "0x6340b5ce716c28f4e59d10037680fe9fd3967d3c343cd616bb139d85111a056f"
+    "hash": "0x3ab7d43fe7efc0c6ac098678daacda9a1e69d3b9b5eb3670d5e047e5ed8c7654",
+    "o": {
+      "seq": 1,
+      "token": "0x2148009ac1e3e55c60c0e01ef98810607f1dabaf",
+      "kind": "LIST",
+      "expires": 1800590346,
+      "site": "lumen-garden-bars26.vercel.app",
+      "symbol": "LUMEN"
+    }
   },
   "stats": {
     "tokens": 1,

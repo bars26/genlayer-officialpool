@@ -2,12 +2,13 @@
 //   submit - each new order (and each vetoed number again), with signatures from attestors 1 and 2. Each attestor reads
 //            the order from GenLayer and recomputes the sha256 of its canonical text before signing. A DELIST applies at
 //            once; a LIST or REFRESH is queued for 30 minutes, when any one attestor can veto it.
-//   settle - each queued order whose delay is over, with the fields PoolGate recorded.
+//   settle - each queued order whose delay is over, with the fields PoolGate recorded and the confirmation of attestor 3,
+//            asked from its own deployment (attestor-site/api/confirm.ts). Without it nothing settles.
 //
 // Anyone may trigger it (the site does after a vouch or a recheck). OfficialRegistry checks the signatures and hashes
 // itself, so the submitting key (SUBMITTER_KEY, gas only) has no say. In this demo the two signing attestors
-// (ATTESTOR1_KEY, ATTESTOR2_KEY) run here; attestor 3, the watcher that vetoes forged listings, runs elsewhere
-// (scripts/watch.mjs and the repository's scheduled workflow). Independent operators would each run their own attestor.
+// (ATTESTOR1_KEY, ATTESTOR2_KEY) run here; attestor 3 holds its own key elsewhere and vetoes what PoolGate did not
+// record. Independent operators would each run their own attestor.
 
 import { createPublicClient, createWalletClient, encodeAbiParameters, http, keccak256, sha256, toBytes, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -16,8 +17,9 @@ import { createClient } from "genlayer-js";
 import { studionet } from "genlayer-js/chains";
 
 // Self-contained on purpose (no imports from ../src): kept in sync with src/config.ts.
-const POOL_GATE = "0x64938A24dd917714e3dC708Bea2C70f831F68771"; // GenLayer Studio
-const REGISTRY = "0x617bf0ec836b34a17cd9f1306a53bcec5fe7a246"; // Base Sepolia
+const POOL_GATE = "0xF979D5668cF6EFB15872F7EA43c24E220BCBdaE1"; // GenLayer Studio
+const REGISTRY = "0xa236a717d8b399949fe1ce58140011609621a664"; // Base Sepolia
+const ATTESTOR3 = "https://officialpool-attestor3-bars26.vercel.app/api/confirm";
 const STUDIO_RPC = "https://studio.genlayer.com/api";
 const orderInputs = [{ name: "seq", type: "uint64" }, { name: "token", type: "address" }, { name: "kind", type: "uint8" },
   { name: "expires", type: "uint64" }, { name: "site", type: "string" }, { name: "symbol", type: "string" }] as const;
@@ -27,7 +29,7 @@ const abi = [
   { type: "function", name: "state", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "uint8" }] },
   { type: "function", name: "readyAt", stateMutability: "view", inputs: [{ type: "uint64" }], outputs: [{ type: "uint64" }] },
   { type: "function", name: "submit", stateMutability: "nonpayable", inputs: [...orderInputs, { name: "signatures", type: "bytes[]" }], outputs: [{ type: "bytes32" }] },
-  { type: "function", name: "settle", stateMutability: "nonpayable", inputs: orderInputs, outputs: [{ type: "bool" }] },
+  { type: "function", name: "settle", stateMutability: "nonpayable", inputs: [...orderInputs, { name: "confirmed", type: "bytes" }], outputs: [{ type: "bool" }] },
 ] as const;
 
 type Order = { seq: number; token: Hex; kind: "LIST" | "REFRESH" | "DELIST"; expires: number; site: string; symbol: string; hash: string };
@@ -68,6 +70,15 @@ export async function POST() {
   const view = (functionName: "orderHash" | "state" | "readyAt", seq: number) =>
     base.readContract({ address: REGISTRY, abi, functionName, args: [BigInt(seq)] });
 
+  /** Attestor 3's confirmation of a queued order; it vetoes the order instead when GenLayer has another one. */
+  const askThird = async (seq: number): Promise<Hex> => {
+    const res = await fetch(`${ATTESTOR3}?seq=${seq}`, { signal: AbortSignal.timeout(20_000) });
+    const r: any = await res.json().catch(() => ({}));
+    if (r.vetoed) throw new Error(`attestor 3 vetoed it: ${r.vetoed}`);
+    if (!/^0x[0-9a-fA-F]{130}$/.test(r.signature ?? "")) throw new Error(`attestor 3 has not confirmed it${r.error ? `: ${r.error}` : ""}`);
+    return r.signature;
+  };
+
   const done: { step: string; seq: number; tx?: string; error?: string }[] = [];
   const submit = async (seq: number) => {
     try {
@@ -88,19 +99,23 @@ export async function POST() {
   for (let seq = Math.max(0, next - 40); seq < next; seq++) {
     const st = Number(await view("state", seq));
     if (st === 4 && (await read(seq))) await submit(seq);
-    if (st !== 1 || Number(await view("readyAt", seq)) > now) continue;
+    if (st !== 1) continue;
     const o = await read(seq);
     if (!o || sha(canonical(o)) !== String(await view("orderHash", seq)).toLowerCase()) {
-      done.push({ step: "settle", seq, error: "the order on Base is not the order PoolGate recorded" });
+      // Attestor 3 sees the same difference and vetoes the order, which frees the number.
+      const why = await askThird(seq).then(() => "", (e) => String(e?.message || e).slice(0, 160));
+      done.push({ step: "settle", seq, error: `the order on Base is not the order PoolGate recorded (${why || "attestor 3 confirmed it"})` });
       continue;
     }
+    if (Number(await view("readyAt", seq)) > now) continue;
     try {
+      const confirmed = await askThird(seq);
       const tx = await wallet.writeContract({ address: REGISTRY, abi, functionName: "settle",
-        args: [BigInt(seq), o.token, KIND[o.kind], BigInt(o.expires), o.site, o.symbol] });
+        args: [BigInt(seq), o.token, KIND[o.kind], BigInt(o.expires), o.site, o.symbol, confirmed] });
       await base.waitForTransactionReceipt({ hash: tx });
       done.push({ step: "settled", seq, tx });
     } catch (err: any) {
-      done.push({ step: "settle", seq, error: String(err?.shortMessage || err).slice(0, 200) });
+      done.push({ step: "settle", seq, error: String(err?.shortMessage || err?.message || err).slice(0, 200) });
     }
   }
   // Submit new orders.
