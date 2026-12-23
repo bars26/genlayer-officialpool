@@ -122,6 +122,21 @@ Every transaction is in [docs/REPRODUCTION.md](docs/REPRODUCTION.md). Earlier ru
 PoolGate `stats()` after the run: tokens 1, listed 0, orders 2; both orders have the same sha256 on
 GenLayer and Base, and the forged order's hash is on Base only as a vetoed entry.
 
+### From the site, with MetaMask (v1.2)
+
+On 23 December 2026, after the run, from [the site](https://officialpool-bars26.vercel.app/#act) with a MetaMask
+wallet (`0x4F80…06bf`):
+
+| # | Button | Result | Transaction |
+|---|---|---|---|
+| 1 | Read the page, 6 minutes after the run's last reading | Refused: OfficialAddress reads an address on a site once in 10 minutes | [GenLayer](https://explorer-studio.genlayer.com/tx/0x8c4318adcc15d477e96ce621a39332f19f4e26eaf3a5fdc3b7d0f53e4966fa84) |
+| 2 | List the token, while the site's warning is the last reading | Refused: the claim is `NOT_OFFICIAL` | [GenLayer](https://explorer-studio.genlayer.com/tx/0xd933c5141333ecfa67a67ef6a96609f2712cbb8c83431223a0053214a82194a8) |
+| 3 | Read the page (`token.html`), an hour later | OfficialAddress: `OFFICIAL` again | [GenLayer](https://explorer-studio.genlayer.com/tx/0xfc7b2fddffac2e617834e7867499ad170598aa71aa4504c15f645d7f916bfeaa) |
+| 4 | List the token | Order #2 `LIST` (sha256 `0xee5908e7…`) | [GenLayer](https://explorer-studio.genlayer.com/tx/0x33426b30df021ddc5ffe69e42134e87cec0ed3b803d8241cf0fab3d46c5955e7) |
+| 5 | (the site's `/api/relay`) | Attestors 1 and 2 signed order #2; queued until 06:06 UTC, same sha256 on Base | [Base](https://sepolia.basescan.org/tx/0xd1280e12b8ed5ad176ce76cf495d961a94a1567e13d4838ccd5392be449be68e) |
+| 6 | Submit and settle, after 30 minutes | Attestor 3 confirmed order #2 from its own deployment; applied: LUMEN tradable again | [Base](https://sepolia.basescan.org/tx/0xa5fb559ef4edbd381476e49bcf3d5d725c21665859eca4a64d6c757d5f337c1b) |
+| 7 | Create an ETH pool, 1% tier | ETH/LUMEN pool `0xc258…491b` (fee 10000, tick spacing 200) created through the v1.2 hook | [Base](https://sepolia.basescan.org/tx/0x539c92e64826e072dc8552138ad729c6ce42d3814a24b5120ca3b2e0711de540) |
+
 ### From the site, with MetaMask (v1.1)
 
 On 15 December 2026, after the run, from [the site](https://officialpool-bars26.vercel.app/#act) with a MetaMask
