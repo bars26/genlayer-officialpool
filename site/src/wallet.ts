@@ -58,7 +58,10 @@ async function studioWrite(owner: Hex, address: string, functionName: string, ar
   const payload = first?.result?.payload;
   if (first?.execution_result !== "SUCCESS") throw new Error(typeof payload === "string" ? payload : "refused: see the transaction");
   let out: any = payload?.readable ?? payload;
-  try { out = JSON.parse(out); } catch { /* plain text */ }
+  // `readable` is the returned string as a JSON literal, and that string is JSON itself: two layers.
+  for (let i = 0; i < 2 && typeof out === "string"; i++) {
+    try { out = JSON.parse(out); } catch { break; /* plain text */ }
+  }
   return { hash: String(hash), out };
 }
 
